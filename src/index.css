@@ -1,0 +1,16 @@
+@import "tailwindcss";
+
+@theme {
+  /* Define your custom colors here */
+  --color-cream: #FEFAE0;
+  --color-olive: #606C38;
+  --color-dark-green: #283618;
+  --color-tan: #DDA15E;
+  --color-copper: #BC6C25;
+
+  /* Define fonts */
+  --font-sans: "Inter", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+}
+
+/* Rest of your CSS... */
