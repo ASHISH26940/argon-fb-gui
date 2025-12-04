@@ -19,6 +19,7 @@ interface WorkspaceContextValue {
   tables: Table[];
   runQuery: (sqlOverride?: string) => Promise<void>;
   selectTable: (tableName: string) => Promise<void>;
+  deleteTable: (tableName: string) => Promise<void>; // Added
   
   // Vertical Resize (Editor/Results)
   editorHeightPercent: number;
@@ -30,7 +31,7 @@ interface WorkspaceContextValue {
   sidebarWidth: number;
   handleSidebarResizeMouseDown: () => void;
 
-  //selected knowledge
+  // Selected Table
   selectedTable: string | null;
 }
 
@@ -49,27 +50,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const isDraggingEditor = useRef(false);
 
   // 2. Sidebar Horizontal Resize State
-  const [sidebarWidth, setSidebarWidth] = useState(288); // Default 288px
+  const [sidebarWidth, setSidebarWidth] = useState(288);
   const isDraggingSidebar = useRef(false);
 
-  
-  // Helper to extract table name from basic SELECT query
-  // This is a simple heuristic
-  const extractTableFromQuery = (sql: string): string | null => {
-     const match = sql.match(/FROM\s+([a-zA-Z0-9_]+)/i);
-     return match ? match[1] : null;
-  };
-
-  // Fetch tables
   const fetchTables = async () => {
     try {
-        const res = await executeSql(
+      const res = await executeSql(
         "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE';"
-        );
-        const formatted = res.rows.map((row: any) => ({ name: row.table_name }));
-        setTables(formatted);
+      );
+      const formatted = res.rows.map((row: any) => ({ name: row.table_name }));
+      setTables(formatted);
     } catch (err) {
-        console.error("Failed to fetch tables:", err);
+      console.error("Failed to fetch tables:", err);
     }
   };
 
@@ -77,34 +69,47 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     fetchTables();
   }, []);
 
+  const extractTableFromQuery = (sql: string): string | null => {
+    const match = sql.match(/FROM\s+([a-zA-Z0-9_]+)/i);
+    return match ? match[1] : null;
+  };
+
   const runQuery = async (sqlOverride?: string) => {
     const sql = sqlOverride || query;
+    console.log("Running query. Current Selection:", selectedTable);
 
-    // Try to update selected table from query
-    const inferredTable = extractTableFromQuery(sql);
-    if (inferredTable) {
-        // Check if it exists in our tables list to confirm it's a real table
+    try {
+      const res = await executeSql(sql);
+      setColumns(res.columns);
+      setResults(res.rows);
+
+      const inferredTable = extractTableFromQuery(sql);
+    
+      if (inferredTable) {
+        // If the query is about a specific table, select it
         if (tables.some(t => t.name === inferredTable)) {
             setSelectedTable(inferredTable);
+        } else {
+            // If it's about a table we don't know (or complex query), deselect
+            setSelectedTable(null);
         }
-    }
-    try {
-        const res = await executeSql(sql);
-        setColumns(res.columns);
-        setResults(res.rows);
-
-        // Feedback for non-SELECT
-        if (res.rows.length === 0) {
-            console.log("Query executed. Rows affected:", res.rows_affected);
+        } else {
+        // If we can't even find a "FROM table", it's probably a complex query or command
+        // So we should probably deselect to avoid confusion
+        setSelectedTable(null);
         }
 
-        const upper = sql.toUpperCase();
-        if (upper.includes("CREATE") || upper.includes("DROP")) {
-            await fetchTables();
-        }
+      if (res.rows.length === 0) {
+        console.log("Query executed. Rows affected:", res.rows_affected);
+      }
+
+      const upper = sql.toUpperCase();
+      if (upper.includes("CREATE") || upper.includes("DROP")) {
+        await fetchTables();
+      }
     } catch (err) {
-        console.error("Query Error:", err);
-        alert("Query Failed: " + String(err));
+      console.error("Query Error:", err);
+      alert("Query Failed: " + String(err));
     }
   };
 
@@ -112,27 +117,43 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setSelectedTable(tableName);
     const sql = `SELECT * FROM ${tableName} LIMIT 100;`;
     setQuery(sql);
-    
-    // Manually run to handle empty table headers
+
     try {
-        const res = await executeSql(sql);
-        if (res.rows.length === 0) {
-             const colRes = await executeSql(
-                `SELECT column_name FROM information_schema.columns WHERE table_name = '${tableName}' ORDER BY ordinal_position;`
-            );
-            const schemaColumns = colRes.rows.map((r: any) => r.column_name);
-            setColumns(schemaColumns);
-            setResults([]);
-        } else {
-            setColumns(res.columns);
-            setResults(res.rows);
-        }
+      const res = await executeSql(sql);
+      if (res.rows.length === 0) {
+        const colRes = await executeSql(
+          `SELECT column_name FROM information_schema.columns WHERE table_name = '${tableName}' ORDER BY ordinal_position;`
+        );
+        const schemaColumns = colRes.rows.map((r: any) => r.column_name);
+        setColumns(schemaColumns);
+        setResults([]);
+      } else {
+        setColumns(res.columns);
+        setResults(res.rows);
+      }
     } catch (err) {
-        console.error(err);
+      console.error(err);
     }
   };
 
-  // Resize Handlers
+  // New Delete Function
+  const deleteTable = async (tableName: string) => {
+    try {
+      await executeSql(`DROP TABLE IF EXISTS ${tableName};`);
+      await fetchTables();
+      
+      if (selectedTable === tableName) {
+        setSelectedTable(null);
+        setResults([]);
+        setColumns([]);
+        setQuery("");
+      }
+    } catch (err) {
+      console.error("Failed to delete table:", err);
+      throw err; // Re-throw so UI can handle or alert
+    }
+  };
+
   const handleResizeMouseDown = () => {
     isDraggingEditor.current = true;
     document.body.style.cursor = "row-resize";
@@ -145,30 +166,29 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     document.body.style.userSelect = "none";
   };
 
-  // Dynamic min width calculation based on longest table name
   const minSidebarWidth = Math.max(
-    200, 
-    ...tables.map(t => t.name.length * 9 + 60) // approx 9px char width + padding
+    200,
+    ...tables.map((t) => t.name.length * 9 + 60)
   );
 
-  const handleMouseMove = useCallback((e: MouseEvent) => {
-    // Vertical Logic
-    if (isDraggingEditor.current && containerRef.current) {
+  const handleMouseMove = useCallback(
+    (e: MouseEvent) => {
+      if (isDraggingEditor.current && containerRef.current) {
         const rect = containerRef.current.getBoundingClientRect();
         const newHeight = e.clientY - rect.top;
         const pct = (newHeight / rect.height) * 100;
         if (pct > 20 && pct < 80) setEditorHeightPercent(pct);
-    }
+      }
 
-    // Horizontal Logic
-    if (isDraggingSidebar.current) {
-       // Subtract 64px (ActivityBar width)
-       const newWidth = e.clientX - 64; 
-       if (newWidth >= minSidebarWidth && newWidth <= 800) {
-         setSidebarWidth(newWidth);
-       }
-    }
-  }, [minSidebarWidth]);
+      if (isDraggingSidebar.current) {
+        const newWidth = e.clientX - 64;
+        if (newWidth >= minSidebarWidth && newWidth <= 800) {
+          setSidebarWidth(newWidth);
+        }
+      }
+    },
+    [minSidebarWidth]
+  );
 
   const handleMouseUp = useCallback(() => {
     isDraggingEditor.current = false;
@@ -189,7 +209,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   return (
     <WorkspaceContext.Provider
       value={{
-        selectedTable,
         query,
         setQuery,
         columns,
@@ -197,12 +216,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         tables,
         runQuery,
         selectTable,
+        deleteTable, // Exported here
         editorHeightPercent,
         setEditorHeightPercent,
         containerRef,
         handleResizeMouseDown,
         sidebarWidth,
         handleSidebarResizeMouseDown,
+        selectedTable,
       }}
     >
       {children}
