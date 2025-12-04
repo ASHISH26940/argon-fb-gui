@@ -2,10 +2,11 @@ import { Search, Database } from "lucide-react";
 import { useWorkspace } from "./WorkspaceContext";
 
 export function Explorer() {
-  const { tables, selectTable } = useWorkspace();
+  const { tables, selectTable,selectedTable } = useWorkspace();
 
   return (
-    <div className="w-72 flex-shrink-0 flex flex-col border-r border-olive/10 bg-cream/50">
+    // Removed w-72, added w-full h-full
+    <div className="w-full h-full flex flex-col bg-cream/50 overflow-hidden">
       <div className="p-5 border-b border-olive/10">
         <h2 className="text-xs font-bold tracking-widest text-olive uppercase mb-3">Explorer</h2>
         <div className="relative">
@@ -25,17 +26,32 @@ export function Explorer() {
           </div>
         ) : (
           <ul className="space-y-1">
-            {tables.map((table) => (
-              <li key={table.name}>
-                <button
-                  onClick={() => selectTable(table.name)}
-                  className="w-full flex items-center gap-2.5 p-2 rounded-lg cursor-pointer hover:bg-white hover:shadow-sm transition-all select-none group border border-transparent hover:border-olive/5 text-left"
-                >
-                  <Database size={14} className="text-olive" />
-                  <span className="text-sm font-medium text-dark-green">{table.name}</span>
-                </button>
-              </li>
-            ))}
+            {tables.map((table) => {
+              const isSelected = selectedTable === table.name;
+              
+              return (
+                <li key={table.name}>
+                  <button
+                    onClick={() => {console.log("clicked");selectTable(table.name)
+                    }}
+                    className={`w-full flex items-center gap-2.5 p-2 rounded-lg cursor-pointer transition-all select-none group border text-left
+                        ${isSelected 
+                        ? "bg-white shadow-md border-olive/30 ring-1 ring-olive/10" // Stronger highlight
+                        : "border-transparent hover:bg-white hover:shadow-sm hover:border-olive/5"
+                        }
+                    `}
+                    >
+                    <Database 
+                        size={14} 
+                        className={isSelected ? "text-copper fill-copper/10" : "text-olive"} 
+                    />
+                    <span className={`text-sm font-medium truncate ${isSelected ? "text-copper" : "text-dark-green"}`}>
+                        {table.name}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>
