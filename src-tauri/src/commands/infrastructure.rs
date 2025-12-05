@@ -1,30 +1,32 @@
-// infrastructure.rs
-use tauri::{command, Window, Emitter}; // Add Emitter and Window
+use tauri::{command, Window, Emitter};
 use crate::infrastructure::docker;
 
 #[command]
-pub async fn spin_up_docker(window: Window) -> Result<String, String> {
-    // 1. Check Docker
-    window.emit("docker-status", "Checking Docker daemon...").unwrap();
+pub async fn spin_up_docker(window: Window, kind: String) -> Result<String, String> {
+    // 1. Normalize the input (e.g. "Redis" -> "redis")
+    let kind = kind.to_lowercase();
+    
+    // 2. Emit initial status
+    window.emit("docker-status", format!("Checking Docker daemon for {}...", kind)).unwrap();
+
     if !docker::check_docker_status().await {
         return Err("Docker is not running. Please start Docker Desktop.".to_string());
     }
 
-    // 2. Start Process
-    window.emit("docker-status", "Pulling Postgres image (this may take a while)...").unwrap();
-    
-    // You might need to refactor spawn_postgres_container to accept a callback 
-    // if you want progress on the actual download, but for now, simple steps work:
-    
-    match docker::spawn_postgres_container().await {
+    window.emit("docker-status", format!("Pulling {} image...", kind)).unwrap();
+
+    // 3. Call the dynamic spawn function instead of the hardcoded postgres one
+    match docker::spawn_dev_container(&kind).await {
         Ok((name, port, password)) => {
             window.emit("docker-status", "Container started! Configuring...").unwrap();
             
-            let result_msg = format!("Created container '{}' on port {}. Password: {}", name, port, password);
-            
-            // Send final success event with data
+            let result_msg = format!(
+                "Created {} container '{}' on port {}. Password: {}", 
+                kind, name, port, password
+            );
+
+            // Emit success event
             window.emit("docker-success", &result_msg).unwrap();
-            
             Ok(result_msg)
         },
         Err(e) => {

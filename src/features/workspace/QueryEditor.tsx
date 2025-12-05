@@ -1,4 +1,4 @@
-import { Play, Save, AlertCircle } from "lucide-react";
+import { Play } from "lucide-react";
 import { useWorkspace } from "./WorkspaceContext";
 import { useState } from "react";
 

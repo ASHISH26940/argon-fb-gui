@@ -1,18 +1,28 @@
-import { useState } from "react";
+import { GlobalViewProvider, useGlobalView } from "./context/GlobalContext";
 import { ConnectionLauncher } from "./features/connections/ConnectionLauncher";
-import { Workspace } from "./features/workspace/Workspace";
+import { Workspace } from "./features/workspace/Workspace"; 
+import { RedisWorkspace } from "./features/redis_workspace/RedisWorkspace";
+import { WorkspaceProvider } from "./features/workspace/WorkspaceContext"; // Postgres specific context
 
-function App() {
-  const [isConnected, setIsConnected] = useState(false);
+function AppContent() {
+  const { activeView, disconnect } = useGlobalView();
 
-  // 1. Launcher View (Home)
-  if (!isConnected) {
-    return <ConnectionLauncher onConnected={() => setIsConnected(true)} />;
+  switch (activeView) {
+    case "redis":
+      return <RedisWorkspace />;
+    case "postgres":
+      // Workspace now provides its own context, so just render it directly
+      return <Workspace onDisconnect={disconnect} />; 
+    case "launcher":
+    default:
+      return <ConnectionLauncher />;
   }
-
-  // 2. Workspace View (The new Dashboard)
-  // FIX: Pass the onDisconnect prop to switch state back to false
-  return <Workspace onDisconnect={() => setIsConnected(false)} />;
 }
 
-export default App;
+export default function App() {
+  return (
+    <GlobalViewProvider>
+      <AppContent />
+    </GlobalViewProvider>
+  );
+}

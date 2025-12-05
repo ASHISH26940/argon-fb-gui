@@ -20,6 +20,11 @@ export function Explorer() {
 
   return (
     <div className="w-full h-full flex flex-col bg-cream border-r border-olive/10">
+        <div className="px-5 pt-4 pb-1">
+         <h2 className="text-xs font-extrabold text-olive/50 uppercase tracking-widest">
+            Explorer
+         </h2>
+      </div>
       <div className="p-4 pb-2">
         <div className="relative">
           <Search className="absolute left-3 top-2.5 text-olive/40" size={14} />

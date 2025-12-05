@@ -16,7 +16,7 @@ export type ConnectionSource =
 export interface ConnectionConfig {
   id: string;
   name: string;
-  driver: "postgres" | "mysql" | "sqlite";
+  driver: "postgres" | "redis" | "mongo" | "mongodb";
   connection_string: string;
   source: ConnectionSource;
 }

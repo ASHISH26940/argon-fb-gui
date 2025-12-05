@@ -2,6 +2,8 @@ use async_trait::async_trait;
 use crate::models::result::QueryResult;
 
 pub mod postgres;
+pub mod redis;
+pub mod mongo;
 
 #[async_trait]
 pub trait DatabaseDriver:Send+Sync{

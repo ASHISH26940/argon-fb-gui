@@ -5,12 +5,7 @@ description = "A Tauri App"
 authors = ["you"]
 edition = "2021"
 
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
-
 [lib]
-# The `_lib` suffix may seem redundant but it is necessary
-# to make the lib name unique and wouldn't conflict with the bin name.
-# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "argon_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
@@ -20,10 +15,10 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
+tauri-plugin-fs = "2.0.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 async-trait = "0.1.89"
-# FIX HERE: Changed "time" to "chrono" and added "json"
 sqlx = { version = "0.8.6", features = ["runtime-tokio-native-tls", "postgres", "chrono", "uuid", "json"] }
 tokio = { version = "1.43.0", features = ["full"] }
 bollard = "0.19.4"
@@ -31,3 +26,9 @@ rand = "0.9.2"
 futures-util = "0.3.31"
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1.0", features = ["serde", "v4"] }
+
+# FIXED: Removed "tokio-runtime" feature (it is default in v3+)
+# FIXED: Removed explicit "bson" crate to avoid version mismatches (use mongodb::bson)
+redis = { version = "0.27", features = ["tokio-comp", "connection-manager"] }
+mongodb = "3.1"
+shell-words = "1.1"
