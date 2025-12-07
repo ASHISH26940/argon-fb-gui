@@ -7,8 +7,22 @@ import { useGlobalView } from "../../context/GlobalContext";
 interface ConnectionContextValue {
   driver: DbDriver;
   setDriver: (driver: DbDriver) => void;
+
+  // Postgres State
   pgConn: string;
   setPgConn: (val: string) => void;
+  postgresHost: string;
+  setPostgresHost: (val: string) => void;
+  postgresPort: string;
+  setPostgresPort: (val: string) => void;
+  postgresUser: string;
+  setPostgresUser: (val: string) => void;
+  postgresPassword: string;
+  setPostgresPassword: (val: string) => void;
+  postgresDatabase: string;
+  setPostgresDatabase: (val: string) => void;
+
+  // Redis State
   redisHost: string;
   setRedisHost: (val: string) => void;
   redisPort: string;
@@ -17,6 +31,8 @@ interface ConnectionContextValue {
   setRedisPassword: (val: string) => void;
   redisDbIndex: string;
   setRedisDbIndex: (val: string) => void;
+
+  // Mongo State
   mongoUri: string;
   setMongoUri: (val: string) => void;
   mongoHost: string;
@@ -29,6 +45,7 @@ interface ConnectionContextValue {
   setMongoUser: (val: string) => void;
   mongoPassword: string;
   setMongoPassword: (val: string) => void;
+
   loading: boolean;
   dockerStatus: string;
   error: string;
@@ -41,14 +58,21 @@ const ConnectionContext = createContext<ConnectionContextValue | null>(null);
 export function ConnectionProvider({ children }: { children: ReactNode }) {
   const { switchView } = useGlobalView();
 
-  // --- INITIALIZE ALL WITH EMPTY STRINGS "" ---
+  // --- STATE DEFINITIONS ---
   const [driver, setDriver] = useState<DbDriver>("postgres");
-  const [pgConn, setPgConn] = useState(""); 
+
+  // Postgres
+  const [pgConn, setPgConn] = useState("");
+  const [postgresHost, setPostgresHost] = useState("");
+  const [postgresPort, setPostgresPort] = useState("5432");
+  const [postgresUser, setPostgresUser] = useState("postgres");
+  const [postgresPassword, setPostgresPassword] = useState("");
+  const [postgresDatabase, setPostgresDatabase] = useState("postgres");
 
   // Redis
   const [redisHost, setRedisHost] = useState("");
   const [redisPort, setRedisPort] = useState("6379");
-  const [redisPassword, setRedisPassword] = useState(""); // Fixed: Was likely undefined before
+  const [redisPassword, setRedisPassword] = useState("");
   const [redisDbIndex, setRedisDbIndex] = useState("0");
 
   // Mongo
@@ -97,27 +121,48 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  // --- DOCKER EVENT LISTENER ---
   useEffect(() => {
     const unlistenStatus = listen<string>("docker-status", (event) => setDockerStatus(event.payload));
     const unlistenSuccess = listen<string>("docker-success", (event) => {
         setDockerStatus("Container Ready!");
         const msg = event.payload || ""; // Guard against null payload
+        
+        // Regex to parse the success message
+        // Expected format: "Created postgres container 'name' on port 12345. Password: xyz"
         const portMatch = msg.match(/port (\d+)/);
-        const passMatch = msg.match(/Password: (\w+)/);
+        const passMatch = msg.match(/Password: (\S+)/); // \S+ captures non-whitespace chars
         
         if (portMatch && passMatch) {
             const port = portMatch[1];
-            const pass = passMatch[2];
+            const pass = passMatch[1];
             
             if (msg.toLowerCase().includes("postgres")) {
+                // 1. Update Form Fields
+                setPostgresHost("localhost");
+                setPostgresPort(port);
+                setPostgresUser("admin"); // Default user from your Rust backend
+                setPostgresPassword(pass);
+                setPostgresDatabase("main_db"); // Default DB from your Rust backend
+                
+                // 2. Update Connection String (Optional, if you use it for display)
                 setPgConn(`postgres://admin:${pass}@localhost:${port}/main_db`);
+                
                 setDriver("postgres");
+
             } else if (msg.toLowerCase().includes("redis")) {
                 setRedisHost("localhost");
                 setRedisPort(port);
                 setRedisPassword(pass);
                 setDriver("redis");
+
             } else if (msg.toLowerCase().includes("mongo")) {
+                setMongoHost("localhost");
+                setMongoPort(port);
+                setMongoUser("admin");
+                setMongoPassword(pass);
+                setMongoAuthDb("main_db");
+                
                 setMongoUri(`mongodb://admin:${pass}@localhost:${port}/main_db`);
                 setDriver("mongodb");
             }
@@ -135,10 +180,32 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const buildConnectionForCurrentDriver = () => {
-    // --- SAFE GUARDS FOR TRIM() ---
+    // Postgres
     if (driver === "postgres") {
-        return { driver, connString: (pgConn || "").trim() };
+        // Prefer building from individual fields if pgConn is empty or out of sync,
+        // OR just trust the individual fields if that's what the form edits.
+        // If you allow raw string editing, you need a toggle. 
+        // Assuming Form Fields are primary:
+        const pHost = postgresHost || "localhost";
+        const pPort = postgresPort || "5432";
+        const pUser = postgresUser || "postgres";
+        const pPass = postgresPassword || "";
+        const pDb   = postgresDatabase || "postgres";
+        
+        // If the user manually typed a full connection string into pgConn, use it.
+        // Otherwise, build it.
+        if (pgConn && pgConn.includes("postgres://")) {
+             return { driver, connString: pgConn.trim() };
+        }
+        
+        const encodedPass = encodeURIComponent(pPass);
+        return { 
+            driver, 
+            connString: `postgres://${pUser}:${encodedPass}@${pHost}:${pPort}/${pDb}` 
+        };
     }
+
+    // Redis
     if (driver === "redis") {
       const pwd = (redisPassword || "");
       const auth = pwd.length > 0 ? `:${pwd}@` : "";
@@ -201,7 +268,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     } catch (err) {
         console.error("Connection error:", err);
         setError(String(err));
-        alert(`Connection Failed: ${err}`); // Keep this until fixed
+        // alert(`Connection Failed: ${err}`); 
     } finally {
         setLoading(false);
     }
@@ -221,9 +288,17 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
 
   const value = {
     driver, setDriver,
+    
     pgConn, setPgConn,
+    postgresHost, setPostgresHost,
+    postgresPort, setPostgresPort,
+    postgresUser, setPostgresUser,
+    postgresPassword, setPostgresPassword,
+    postgresDatabase, setPostgresDatabase,
+
     redisHost, setRedisHost, redisPort, setRedisPort, redisPassword, setRedisPassword, redisDbIndex, setRedisDbIndex,
     mongoUri, setMongoUri, mongoHost, setMongoHost, mongoPort, setMongoPort, mongoAuthDb, setMongoAuthDb, mongoUser, setMongoUser, mongoPassword, setMongoPassword,
+    
     loading, dockerStatus, error,
     handleConnect, handleDockerSpinUp
   };

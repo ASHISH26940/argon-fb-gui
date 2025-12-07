@@ -1,48 +1,67 @@
-import { Search } from "lucide-react";
+import { Search, Database, RefreshCw, Key } from "lucide-react";
 import { useRedis } from "../RedisContext";
-import { useState } from "react"; // <--- ADD THIS
 
 export function Explorer() {
-  const { keys, selectedKey, setSelectedKey } = useRedis();
-  const [filter, setFilter] = useState<string>(""); // <--- ADD STATE FOR FILTER
+  const { 
+    keys, 
+    selectedKey, 
+    selectKey, 
+    refreshKeys, 
+    sidebarWidth, // Get width from context
+    handleSidebarResizeMouseDown // Get handler from context
+  } = useRedis();
 
   return (
-    <aside className="w-64 flex-shrink-0 border-r border-[#EBE5CE] flex flex-col bg-[#F9F5D7]">
-      <div className="p-4 border-b border-[#EBE5CE]">
-        <h2 className="text-xs font-semibold tracking-wider uppercase text-[#606C38]">Explorer</h2>
+    <aside
+      className="relative flex flex-col border-r border-[#EBE5CE] bg-[#F9F5D7]"
+      style={{ width: `${sidebarWidth}px` }}
+    >
+      <div className="p-4 border-b border-[#EBE5CE] flex items-center justify-between">
+        <div className="flex items-center gap-2 text-[#283618] font-semibold">
+          <Database className="w-4 h-4" />
+          <span>KEYS</span>
+          <span className="bg-[#DDA15E]/20 text-[#BC6C25] text-xs px-1.5 py-0.5 rounded-full">
+            {keys.length}
+          </span>
+        </div>
+        <button onClick={refreshKeys} className="p-1 hover:bg-black/5 rounded text-[#606C38]">
+          <RefreshCw className="w-4 h-4" />
+        </button>
       </div>
-      <div className="p-3">
+
+      <div className="p-2 border-b border-[#EBE5CE]">
         <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#606C38] w-4 h-4" />
-          <input 
-            type="text" 
-            value={filter} // <--- CONTROLLED
-            onChange={(e) => setFilter(e.target.value)} // <--- HANDLER
-            className="w-full pl-10 pr-4 py-2 text-sm bg-[#FEFAE0] border border-[#EBE5CE] rounded-md focus:ring-2 focus:ring-[#DDA15E] focus:border-[#DDA15E] placeholder-[#606C38]/70 text-[#283618]" 
-            placeholder="Filter keys" 
+          <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-4 h-4 text-[#606C38]" />
+          <input
+            type="text"
+            placeholder="Filter keys..."
+            className="w-full pl-8 pr-2 py-1 bg-white border border-[#EBE5CE] rounded text-sm focus:outline-none focus:ring-1 focus:ring-[#DDA15E] text-[#283618]"
           />
         </div>
       </div>
-      <nav className="flex-1 overflow-y-auto px-3 space-y-1">
-        {keys
-          .filter((k) => k.key.toLowerCase().includes(filter.toLowerCase())) // <--- USE FILTER
-          .map((k) => (
-            <button
-              key={k.key}
-              onClick={() => setSelectedKey(k.key)}
-              className={`w-full flex items-center justify-between px-3 py-2 text-sm rounded-md font-medium transition-colors ${
-                selectedKey === k.key 
-                  ? "bg-[#DDA15E]/20 text-[#283618]" 
-                  : "hover:bg-black/5 text-[#283618]"
-              }`}
-            >
-              <span className="truncate">{k.key}</span>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#606C38]/20 text-[#606C38]">
-                {k.type}
-              </span>
-            </button>
-          ))}
-      </nav>
+
+      <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
+        {keys.map((key) => (
+          <button
+            key={key}
+            onClick={() => selectKey(key)}
+            className={`w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded text-left transition-colors truncate ${
+              selectedKey === key
+                ? "bg-[#DDA15E]/20 text-[#BC6C25] font-medium"
+                : "text-[#283618] hover:bg-[#EBE5CE]/50"
+            }`}
+          >
+            <Key className="w-3.5 h-3.5 flex-shrink-0 opacity-50" />
+            <span className="truncate">{key}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* Drag Handle */}
+      <div
+        onMouseDown={handleSidebarResizeMouseDown}
+        className="absolute right-0 top-0 w-1 h-full cursor-col-resize hover:bg-[#DDA15E] transition-colors z-20"
+      />
     </aside>
   );
 }

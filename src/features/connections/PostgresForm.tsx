@@ -1,37 +1,183 @@
-import { Server } from "lucide-react";
+import { Server, Database, Eye, EyeOff, AlertCircle, Info, CheckCircle, XCircle } from "lucide-react";
 import { useConnection } from "./ConnectionContext";
+import { useState, useEffect } from "react";
+import { listen } from "@tauri-apps/api/event"; // Import listen
 
 export function PostgresForm() {
-  const { pgConn, setPgConn, loading, handleConnect } = useConnection();
+  const {
+    postgresHost,
+    setPostgresHost,
+    postgresPort,
+    setPostgresPort,
+    postgresUser,
+    setPostgresUser,
+    postgresPassword,
+    setPostgresPassword,
+    postgresDatabase,
+    setPostgresDatabase,
+    loading,
+    error,
+    handleConnect,
+    dockerStatus, // Make sure this is exposed in ConnectionContext if you want to show status
+  } = useConnection();
+
+  const [showPassword, setShowPassword] = useState(false);
+
+  // --- NEW: Listen for Docker Success Event ---
+  useEffect(() => {
+    const unlisten = listen<string>("docker-success", (event) => {
+      const msg = event.payload;
+      
+      // Check if this is a Postgres event
+      if (msg.toLowerCase().includes("postgres")) {
+        // Parse the message string from Rust: 
+        // "Created postgres container 'argon_pg_12345' on port 12345. Password: some_password"
+        
+        const portMatch = msg.match(/port (\d+)/);
+        const passMatch = msg.match(/Password: (\S+)/);
+
+        if (portMatch && portMatch[1]) {
+          setPostgresPort(portMatch[1]);
+        }
+        
+        if (passMatch && passMatch[1]) {
+          setPostgresPassword(passMatch[1]);
+        }
+
+        // Set other defaults if they aren't set yet
+        setPostgresHost("localhost");
+        setPostgresUser("admin");
+        setPostgresDatabase("main_db");
+      }
+    });
+
+    return () => {
+      unlisten.then((u) => u());
+    };
+  }, [setPostgresPort, setPostgresPassword, setPostgresHost, setPostgresUser, setPostgresDatabase]);
 
   return (
-    <div data-db-form="postgres">
-      <label htmlFor="connection-string-postgres" className="block text-sm font-bold text-[#283618] mb-2 uppercase tracking-wider">
-        Postgres Connection String
-      </label>
-      <div className="flex items-center gap-3">
-        <div className="relative flex-grow">
-          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-            <Server className="h-4 w-4 text-[#DDA15E]" />
+    <div className="space-y-6">
+      {/* Connection Details */}
+      <div className="space-y-4">
+        <h3 className="text-sm font-semibold text-[#283618] uppercase tracking-wide">
+          Postgres Connection Details
+        </h3>
+
+        <div className="grid grid-cols-2 gap-4">
+          {/* Host */}
+          <div className="space-y-2">
+            <label className="text-sm font-medium text-[#283618]">
+              <Server className="w-4 h-4 inline mr-1" />
+              Host
+            </label>
+            <input
+              type="text"
+              value={postgresHost}
+              onChange={(e) => setPostgresHost(e.target.value)}
+              placeholder="localhost"
+              className="w-full px-3 py-2 bg-white border border-[#EBE5CE] rounded-md focus:outline-none focus:ring-2 focus:ring-[#DDA15E] focus:border-transparent text-[#283618]"
+            />
           </div>
-          <input
-            id="connection-string-postgres"
-            type="text"
-            placeholder="postgres://user:password@host:port/database"
-            value={pgConn}
-            onChange={(e) => setPgConn(e.target.value)}
-            className="block w-full rounded-lg border-[#DDA15E]/30 bg-[#FEFAE0]/50 text-[#283618] shadow-sm focus:border-[#BC6C25] focus:ring-[#BC6C25] sm:text-sm pl-10 py-3 font-mono placeholder-[#606C38]/40"
-          />
+
+          {/* Port */}
+          <div className="space-y-2">
+            <label className="text-sm font-medium text-[#283618]">Port</label>
+            <input
+              type="text"
+              value={postgresPort}
+              onChange={(e) => setPostgresPort(e.target.value)}
+              placeholder="5432"
+              className="w-full px-3 py-2 bg-white border border-[#EBE5CE] rounded-md focus:outline-none focus:ring-2 focus:ring-[#DDA15E] focus:border-transparent text-[#283618]"
+            />
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={handleConnect}
-          disabled={loading || !pgConn}
-          className="flex-shrink-0 inline-flex items-center justify-center px-6 py-3 border border-transparent text-sm font-bold rounded-lg shadow-sm text-[#FEFAE0] bg-[#BC6C25] hover:bg-[#DDA15E] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#BC6C25] disabled:opacity-60 disabled:cursor-not-allowed transition-all active:scale-95 uppercase tracking-wide"
-        >
-          {loading ? "..." : "Connect"}
-        </button>
+
+        <div className="grid grid-cols-2 gap-4">
+            {/* User */}
+            <div className="space-y-2">
+                <label className="text-sm font-medium text-[#283618]">User</label>
+                <input
+                type="text"
+                value={postgresUser}
+                onChange={(e) => setPostgresUser(e.target.value)}
+                placeholder="postgres"
+                className="w-full px-3 py-2 bg-white border border-[#EBE5CE] rounded-md focus:outline-none focus:ring-2 focus:ring-[#DDA15E] focus:border-transparent text-[#283618]"
+                />
+            </div>
+
+             {/* Database Name */}
+             <div className="space-y-2">
+                <label className="text-sm font-medium text-[#283618]">
+                    <Database className="w-4 h-4 inline mr-1" />
+                    Database Name
+                </label>
+                <input
+                type="text"
+                value={postgresDatabase}
+                onChange={(e) => setPostgresDatabase(e.target.value)}
+                placeholder="postgres"
+                className="w-full px-3 py-2 bg-white border border-[#EBE5CE] rounded-md focus:outline-none focus:ring-2 focus:ring-[#DDA15E] focus:border-transparent text-[#283618]"
+                />
+            </div>
+        </div>
+
+        {/* Password */}
+        <div className="space-y-2">
+          <label className="text-sm font-medium text-[#283618]">Password</label>
+          <div className="relative">
+            <input
+              type={showPassword ? "text" : "password"}
+              value={postgresPassword}
+              onChange={(e) => setPostgresPassword(e.target.value)}
+              placeholder="password"
+              className="w-full px-3 py-2 pr-10 bg-white border border-[#EBE5CE] rounded-md focus:outline-none focus:ring-2 focus:ring-[#DDA15E] focus:border-transparent text-[#283618]"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword(!showPassword)}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-[#606C38] hover:text-[#283618]"
+            >
+              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+          </div>
+        </div>
       </div>
+
+      {/* Docker Status Message */}
+      {dockerStatus && (
+        <div className="p-3 bg-blue-50 border border-blue-200 rounded-md flex items-center gap-2">
+           <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+           <span className="text-sm text-blue-900">{dockerStatus}</span>
+        </div>
+      )}
+
+      {/* Error Display */}
+      {error && (
+        <div className="p-4 bg-red-50 border border-red-200 rounded-md flex items-start gap-3">
+          <XCircle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
+          <div className="flex-1">
+            <h4 className="font-semibold text-red-900">Connection Failed</h4>
+            <p className="text-sm text-red-700 mt-1">{error}</p>
+          </div>
+        </div>
+      )}
+
+      {/* Connect Button */}
+      <button
+        onClick={handleConnect}
+        disabled={loading}
+        className="w-full px-4 py-3 bg-[#BC6C25] text-white font-semibold rounded-md hover:bg-[#BC6C25]/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+      >
+        {loading ? (
+          <span className="flex items-center justify-center gap-2">
+            <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+            Connecting...
+          </span>
+        ) : (
+          "CONNECT"
+        )}
+      </button>
     </div>
   );
 }

@@ -2,7 +2,7 @@ use tauri::{command, Window, Emitter};
 use crate::infrastructure::docker;
 
 #[command]
-pub async fn spin_up_docker(window: Window, kind: String) -> Result<String, String> {
+pub async fn spin_up_docker(window: Window, kind: String, password: Option<String>) -> Result<String, String> {
     // 1. Normalize the input (e.g. "Redis" -> "redis")
     let kind = kind.to_lowercase();
     
@@ -15,14 +15,14 @@ pub async fn spin_up_docker(window: Window, kind: String) -> Result<String, Stri
 
     window.emit("docker-status", format!("Pulling {} image...", kind)).unwrap();
 
-    // 3. Call the dynamic spawn function instead of the hardcoded postgres one
-    match docker::spawn_dev_container(&kind).await {
-        Ok((name, port, password)) => {
+    // 3. Call the dynamic spawn function with the optional password
+    match docker::spawn_dev_container(&kind, password).await {
+        Ok((name, port, final_password)) => {
             window.emit("docker-status", "Container started! Configuring...").unwrap();
             
             let result_msg = format!(
                 "Created {} container '{}' on port {}. Password: {}", 
-                kind, name, port, password
+                kind, name, port, final_password
             );
 
             // Emit success event
