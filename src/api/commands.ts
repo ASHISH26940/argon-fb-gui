@@ -21,6 +21,17 @@ export const spinUpDocker = async (kind: string): Promise<string> => {
   return await invoke("spin_up_docker", { kind });
 };
 
+export interface DetectedContainer {
+  driver: string;
+  host: string;
+  port: number;
+  container_name: string;
+}
+
+export const detectContainers = async (): Promise<DetectedContainer[]> => {
+  return await invoke("detect_containers");
+};
+
 // 4. Saved Connections
 export const loadSavedConnections = async (): Promise<string[]> => {
   return await invoke("load_saved_connections");

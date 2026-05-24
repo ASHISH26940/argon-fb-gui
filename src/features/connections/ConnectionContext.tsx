@@ -69,7 +69,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const [postgresDatabase, setPostgresDatabase] = useState("postgres");
 
   // Redis
-  const [redisHost, setRedisHost] = useState("");
+  const [redisHost, setRedisHost] = useState("localhost");
   const [redisPort, setRedisPort] = useState("6379");
   const [redisPassword, setRedisPassword] = useState("");
   const [redisDbIndex, setRedisDbIndex] = useState("0");
@@ -96,9 +96,9 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
         const portMatch = msg.match(/port (\d+)/);
         const passMatch = msg.match(/Password: (\S+)/);
         
-        if (portMatch && passMatch) {
+        if (portMatch) {
             const port = portMatch[1];
-            const pass = passMatch[1];
+            const pass = passMatch ? passMatch[1] : "";
             
             if (msg.toLowerCase().includes("postgres")) {
                 setPostgresHost("localhost");

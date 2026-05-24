@@ -1,7 +1,7 @@
 import { Server, Database, Eye, EyeOff, Info, CheckCircle, XCircle } from "lucide-react";
 import { useConnection } from "./ConnectionContext";
 import { useState, useEffect } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { detectContainers } from "../../api/commands";
 
 export function RedisForm() {
   const {
@@ -91,32 +91,15 @@ export function RedisForm() {
     setPasswordStrength(analyzePassword(redisPassword));
   }, [redisPassword]);
 
-  // Listen for Docker success event to auto-populate connection fields
+  // Auto-detect running Redis containers and fill port
   useEffect(() => {
-    const unlistenSuccess = listen<string>("docker-success", (event) => {
-      const msg = event.payload || "";
-      
-      // Parse the message: "Created redis container 'argon_redis_12345' on port 18200. Password: abc123xyz"
-      const portMatch = msg.match(/port (\d+)/);
-      const passMatch = msg.match(/Password: (\S+)/);
-      
-      if (msg.toLowerCase().includes("redis")) {
-        // Auto-populate fields with Docker container details
-        if (portMatch) {
-          setRedisPort(portMatch[1]);
-        }
-        if (passMatch) {
-          setRedisPassword(passMatch[1]);
-        }
-        setRedisHost("localhost");
-        // redisDbIndex stays at default "0"
+    detectContainers().then((containers) => {
+      const redis = containers.find((c) => c.driver === "redis");
+      if (redis) {
+        setRedisPort(String(redis.port));
       }
-    });
-
-    return () => {
-      unlistenSuccess.then((unlisten) => unlisten());
-    };
-  }, [setRedisHost, setRedisPort, setRedisPassword]);
+    }).catch(() => {});
+  }, [setRedisPort]);
 
   // Parse error message to provide specific hints
   const parseErrorHints = (errorMsg: string) => {
@@ -134,7 +117,7 @@ export function RedisForm() {
           "If using Docker, check console for: 'Password: xxxxx'",
           "Try the default password or check redis.conf",
         ],
-        suggestions: ["Leave empty for no auth", "Check server logs for password"],
+        suggestions: [],
       };
     }
 

@@ -150,7 +150,7 @@ export function CommandPane() {
                 value={query || ""}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => { 
-                    if (e.key === "Enter" && !e.shiftKey && !loading) { 
+                    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !loading) { 
                         e.preventDefault(); 
                         runQuery(); 
                     } 

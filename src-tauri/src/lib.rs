@@ -26,6 +26,7 @@ pub fn run() {
             commands::connection::disconnect_db,
             commands::query::execute_sql,
             commands::infrastructure::spin_up_docker,
+            commands::infrastructure::detect_containers,
             commands::storage::load_saved_connections,
             commands::storage::save_connection,
             commands::storage::remove_connection,

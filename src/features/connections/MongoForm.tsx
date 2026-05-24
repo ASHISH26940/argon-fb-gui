@@ -1,8 +1,21 @@
 import { Database } from "lucide-react";
 import { useConnection } from "./ConnectionContext";
+import { useEffect } from "react";
+import { detectContainers } from "../../api/commands";
 
 export function MongoForm() {
-  const { mongoUri, setMongoUri, loading, handleConnect } = useConnection();
+  const { mongoUri, setMongoUri, setMongoHost, setMongoPort, loading, handleConnect } = useConnection();
+
+  // Auto-detect running Mongo containers and fill port
+  useEffect(() => {
+    detectContainers().then((containers) => {
+      const mongo = containers.find((c) => c.driver === "mongo");
+      if (mongo) {
+        setMongoHost(mongo.host);
+        setMongoPort(String(mongo.port));
+      }
+    }).catch(() => {});
+  }, [setMongoHost, setMongoPort]);
 
   return (
     <div data-db-form="mongodb">

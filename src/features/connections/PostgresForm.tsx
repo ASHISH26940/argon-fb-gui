@@ -51,6 +51,19 @@ export function PostgresForm() {
     };
   }, [setPostgresPort, setPostgresPassword, setPostgresHost, setPostgresUser, setPostgresDatabase]);
 
+  // Auto-detect running Postgres containers and fill port
+  useEffect(() => {
+    import("../../api/commands").then(({ detectContainers }) => {
+      detectContainers().then((containers) => {
+        const pg = containers.find((c) => c.driver === "postgres");
+        if (pg) {
+          setPostgresHost(pg.host);
+          setPostgresPort(String(pg.port));
+        }
+      }).catch(() => {});
+    });
+  }, [setPostgresHost, setPostgresPort]);
+
   return (
     <div className="space-y-6">
       {/* Connection Details */}

@@ -21,26 +21,27 @@ function SavedConnectionsList() {
   const handleConnect = async (conn: string) => {
     const scheme = conn.split("://")[0] || "";
     const drv = scheme === "postgres" ? "postgres" : scheme === "redis" ? "redis" : "mongo";
+
+    const url = new URL(conn);
+    if (drv === "postgres") {
+      setDriver("postgres");
+      setPostgresHost(url.hostname);
+      setPostgresPort(url.port || "5432");
+      setPostgresUser(decodeURIComponent(url.username));
+      setPostgresPassword(decodeURIComponent(url.password || ""));
+      setPostgresDatabase(url.pathname.replace(/^\//, "") || "postgres");
+    } else if (drv === "redis") {
+      setDriver("redis");
+      setRedisHost(url.hostname);
+      setRedisPort(url.port || "6379");
+      setRedisPassword(decodeURIComponent(url.password || ""));
+      setRedisDbIndex(url.pathname.replace(/^\//, "") || "0");
+    }
+
     try {
       await connectDb(conn, drv);
       setConnectionString(conn);
       setGlobalDriver(drv);
-
-      const url = new URL(conn);
-      if (drv === "postgres") {
-        setDriver("postgres");
-        setPostgresHost(url.hostname);
-        setPostgresPort(url.port || "5432");
-        setPostgresUser(decodeURIComponent(url.username));
-        setPostgresPassword(decodeURIComponent(url.password || ""));
-        setPostgresDatabase(url.pathname.replace(/^\//, "") || "postgres");
-      } else if (drv === "redis") {
-        setDriver("redis");
-        setRedisHost(url.hostname);
-        setRedisPort(url.port || "6379");
-        setRedisPassword(decodeURIComponent(url.password || ""));
-        setRedisDbIndex(url.pathname.replace(/^\//, "") || "0");
-      }
 
       switchView(drv === "postgres" ? "postgres" : drv === "redis" ? "redis" : "mongo");
     } catch (e) {

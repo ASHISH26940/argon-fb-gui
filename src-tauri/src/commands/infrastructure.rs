@@ -1,5 +1,68 @@
 use tauri::{command, Window, Emitter};
+use serde::Serialize;
 use crate::infrastructure::docker;
+
+#[derive(Serialize)]
+pub struct DetectedContainer {
+    pub driver: String,
+    pub host: String,
+    pub port: u16,
+    pub container_name: String,
+}
+
+#[command]
+pub async fn detect_containers() -> Vec<DetectedContainer> {
+    if !docker::check_docker_status().await {
+        return vec![];
+    }
+
+    let output = match std::process::Command::new("docker")
+        .args(["ps", "--filter", "name=argon_", "--format", "{{.Names}}"])
+        .output()
+    {
+        Ok(o) if o.status.success() => o,
+        _ => return vec![],
+    };
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let mut containers = Vec::new();
+
+    for name in stdout.lines() {
+        let name = name.trim();
+        if name.is_empty() { continue; }
+
+        if let Some(port_str) = name.strip_prefix("argon_pg_") {
+            if let Ok(port) = port_str.parse::<u16>() {
+                containers.push(DetectedContainer {
+                    driver: "postgres".into(),
+                    host: "localhost".into(),
+                    port,
+                    container_name: name.into(),
+                });
+            }
+        } else if let Some(port_str) = name.strip_prefix("argon_redis_") {
+            if let Ok(port) = port_str.parse::<u16>() {
+                containers.push(DetectedContainer {
+                    driver: "redis".into(),
+                    host: "localhost".into(),
+                    port,
+                    container_name: name.into(),
+                });
+            }
+        } else if let Some(port_str) = name.strip_prefix("argon_mongo_") {
+            if let Ok(port) = port_str.parse::<u16>() {
+                containers.push(DetectedContainer {
+                    driver: "mongo".into(),
+                    host: "localhost".into(),
+                    port,
+                    container_name: name.into(),
+                });
+            }
+        }
+    }
+
+    containers
+}
 
 #[command]
 pub async fn spin_up_docker(window: Window, kind: String, password: Option<String>) -> Result<String, String> {

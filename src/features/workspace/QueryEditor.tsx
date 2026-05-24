@@ -139,6 +139,12 @@ export function QueryEditor() {
           placeholder="SELECT * FROM table_name;"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+              e.preventDefault();
+              runQuery();
+            }
+          }}
           spellCheck={false}
         />
       </div>
