@@ -1,4 +1,4 @@
-import { Play, LogOut, Save, ChevronDown, Trash2, RefreshCw } from "lucide-react";
+import { Play, LogOut, Save, RefreshCw } from "lucide-react";
 import { useRedis } from "../RedisContext";
 import {
   createColumnHelper,
@@ -7,6 +7,8 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import { useMemo, useState, useRef, useCallback, useEffect } from "react";
+import { SavedConnectionsDropdown } from "../../../ui/SavedConnectionsDropdown";
+import { useClickOutside } from "../../../hooks/useClickOutside";
 
 type ResultRow = Record<string, any>;
 
@@ -30,18 +32,9 @@ export function CommandPane() {
     refreshKeys,
   } = useRedis();
 
-  const [showSavedDropdown, setShowSavedDropdown] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const handleClick = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setShowSavedDropdown(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
-  }, []);
+  useClickOutside(dropdownRef, () => {});
 
   // --- RESIZE LOGIC ---
   const [topPaneHeight, setTopPaneHeight] = useState(250);
@@ -190,41 +183,13 @@ export function CommandPane() {
               Save
             </button>
 
-            <div className="relative" ref={dropdownRef}>
-              <button
-                onClick={() => setShowSavedDropdown(!showSavedDropdown)}
-                disabled={savedConnections.length === 0}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#606C38] bg-white border border-[#EBE5CE] hover:bg-[#F9F5D7] rounded-md transition-all active:scale-95 uppercase tracking-wide disabled:opacity-40 disabled:cursor-default"
-              >
-                Saved
-                <ChevronDown size={12} />
-              </button>
-              {showSavedDropdown && savedConnections.length > 0 && (
-                <div className="absolute right-0 top-full mt-1 w-72 bg-white border border-[#EBE5CE] rounded-lg shadow-lg z-50 py-1 max-h-48 overflow-y-auto">
-                  {savedConnections.map((conn) => {
-                    const label = conn.length > 55 ? conn.slice(0, 52) + "..." : conn;
-                    const isCurrent = conn === connectionString;
-                    return (
-                      <div
-                        key={conn}
-                        onClick={() => { handleSelectSaved(conn); setShowSavedDropdown(false); }}
-                        className={`flex items-center justify-between px-3 py-2 text-xs cursor-pointer hover:bg-[#F9F5D7] transition-colors ${
-                          isCurrent ? "bg-[#DDA15E]/10 font-semibold" : ""
-                        }`}
-                      >
-                        <span className="truncate">{label}</span>
-                        {isCurrent ? <span className="text-[#DDA15E] text-[10px] ml-1">(current)</span> : null}
-                        <button
-                          onClick={(e) => { e.stopPropagation(); handleRemoveSaved(conn); }}
-                          className="p-1 rounded text-[#606C38]/30 hover:text-red-500 hover:bg-red-50 ml-1 shrink-0"
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+            <div ref={dropdownRef}>
+              <SavedConnectionsDropdown
+                savedConnections={savedConnections}
+                currentConnection={connectionString}
+                onSelect={handleSelectSaved}
+                onRemove={handleRemoveSaved}
+              />
             </div>
 
             <button
@@ -277,7 +242,7 @@ export function CommandPane() {
           </h2>
           <div className="flex items-center space-x-2">
              <span className="text-sm text-[#606C38]">Prettify JSON</span>
-             <label className="flex items-center cursor-pointer relative htmlFor='prettify-toggle'">
+             <label className="flex items-center cursor-pointer relative" htmlFor="prettify-toggle">
                 <input 
                   className="sr-only peer" id="prettify-toggle" type="checkbox" 
                   checked={prettify} onChange={(e) => setPrettify(e.target.checked)}

@@ -3,7 +3,7 @@ import { QueryEditor } from "./QueryEditor";
 import { ResultsTable } from "./ResultsTable";
 import { WorkspaceProvider, useWorkspace } from "./WorkspaceContext";
 import { useGlobalView } from "../../context/GlobalContext";
-import { connectDb } from "../../api/commands";
+import { connectDb, connStringToDriver } from "../../api/commands";
 
 interface WorkspaceProps {
   onDisconnect: () => void;
@@ -13,8 +13,7 @@ export function Workspace({ onDisconnect }: WorkspaceProps) {
   const { connectionString, driver, setConnectionString, setDriver } = useGlobalView();
 
   const onReconnect = async (conn: string) => {
-    const scheme = conn.split("://")[0] || "";
-    const drv = scheme === "postgres" ? "postgres" : scheme === "redis" ? "redis" : "mongo";
+    const drv = connStringToDriver(conn);
     await connectDb(conn, drv);
     setConnectionString(conn);
     setDriver(drv);

@@ -4,6 +4,8 @@ import { useConnection } from "./ConnectionContext";
 export function DevModeCard() {
   const { loading, dockerStatus, driver, handleDockerSpinUp } = useConnection();
 
+  if (driver === "sqlite") return null;
+
   const config = {
     postgres: {
       label: "Postgres",
@@ -15,15 +17,10 @@ export function DevModeCard() {
       desc: "Quickly start a local Redis Stack container.",
       btn: "Spin up Redis",
     },
-    mongodb: {
-      label: "MongoDB",
-      desc: "Quickly start a local MongoDB container.",
-      btn: "Spin up MongoDB",
-    },
-    mongo: { // Alias
-      label: "MongoDB",
-      desc: "Quickly start a local MongoDB container.",
-      btn: "Spin up MongoDB",
+    mysql: {
+      label: "MySQL",
+      desc: "Quickly start a local MySQL container.",
+      btn: "Spin up MySQL",
     },
   }[driver] || {
     label: "Database",

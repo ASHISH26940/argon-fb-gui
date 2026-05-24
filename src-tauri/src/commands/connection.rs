@@ -1,7 +1,8 @@
 use tauri::State;
 use crate::AppState;
-use crate::drivers::mongo::MongoDriver;
+use crate::drivers::mysql::MysqlDriver;
 use crate::drivers::redis::RedisDriver;
+use crate::drivers::sqlite::SqliteDriver;
 use crate::drivers::{DatabaseDriver, postgres::PostgresDriver};
 
 #[tauri::command]
@@ -15,7 +16,8 @@ pub async fn connect_db(
     let mut driver_instance: Box<dyn DatabaseDriver> = match driver.as_str() {
         "postgres" => Box::new(PostgresDriver::new()),
         "redis" => Box::new(RedisDriver::new()),
-        "mongo" | "mongodb" => Box::new(MongoDriver::new()),
+        "mysql" => Box::new(MysqlDriver::new()),
+        "sqlite" => Box::new(SqliteDriver::new()),
         _ => return Err(format!("Unknown driver: {}", driver)),
     };
 

@@ -10,7 +10,10 @@ function AppContent() {
     case "redis":
       return <RedisWorkspace />;
     case "postgres":
-      return <Workspace onDisconnect={disconnect} />; 
+      return <Workspace onDisconnect={disconnect} />;
+    case "mysql":
+    case "sqlite":
+      return <Workspace onDisconnect={disconnect} />;
     case "launcher":
     default:
       return <ConnectionLauncher />;

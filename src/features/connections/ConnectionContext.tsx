@@ -32,23 +32,26 @@ interface ConnectionContextValue {
   redisDbIndex: string;
   setRedisDbIndex: (val: string) => void;
 
-  // Mongo State
-  mongoUri: string;
-  setMongoUri: (val: string) => void;
-  mongoHost: string;
-  setMongoHost: (val: string) => void;
-  mongoPort: string;
-  setMongoPort: (val: string) => void;
-  mongoAuthDb: string;
-  setMongoAuthDb: (val: string) => void;
-  mongoUser: string;
-  setMongoUser: (val: string) => void;
-  mongoPassword: string;
-  setMongoPassword: (val: string) => void;
+  // MySQL State
+  mysqlHost: string;
+  setMysqlHost: (val: string) => void;
+  mysqlPort: string;
+  setMysqlPort: (val: string) => void;
+  mysqlUser: string;
+  setMysqlUser: (val: string) => void;
+  mysqlPassword: string;
+  setMysqlPassword: (val: string) => void;
+  mysqlDatabase: string;
+  setMysqlDatabase: (val: string) => void;
+
+  // SQLite State
+  sqlitePath: string;
+  setSqlitePath: (val: string) => void;
 
   loading: boolean;
   dockerStatus: string;
   error: string;
+  setError: (err: string) => void;
   handleConnect: () => void;
   handleDockerSpinUp: () => void;
 }
@@ -74,13 +77,15 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const [redisPassword, setRedisPassword] = useState("");
   const [redisDbIndex, setRedisDbIndex] = useState("0");
 
-  // Mongo
-  const [mongoUri, setMongoUri] = useState("");
-  const [mongoHost, setMongoHost] = useState("");
-  const [mongoPort, setMongoPort] = useState("27017");
-  const [mongoAuthDb, setMongoAuthDb] = useState("admin");
-  const [mongoUser, setMongoUser] = useState("");
-  const [mongoPassword, setMongoPassword] = useState("");
+  // MySQL
+  const [mysqlHost, setMysqlHost] = useState("");
+  const [mysqlPort, setMysqlPort] = useState("3306");
+  const [mysqlUser, setMysqlUser] = useState("root");
+  const [mysqlPassword, setMysqlPassword] = useState("");
+  const [mysqlDatabase, setMysqlDatabase] = useState("");
+
+  // SQLite
+  const [sqlitePath, setSqlitePath] = useState("");
 
   const [loading, setLoading] = useState(false);
   const [dockerStatus, setDockerStatus] = useState("");
@@ -116,15 +121,13 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
                 setRedisPassword(pass);
                 setDriver("redis");
 
-            } else if (msg.toLowerCase().includes("mongo")) {
-                setMongoHost("localhost");
-                setMongoPort(port);
-                setMongoUser("admin");
-                setMongoPassword(pass);
-                setMongoAuthDb("main_db");
-                
-                setMongoUri(`mongodb://admin:${pass}@localhost:${port}/main_db`);
-                setDriver("mongodb");
+            } else if (msg.toLowerCase().includes("mysql")) {
+                setMysqlHost("localhost");
+                setMysqlPort(port);
+                setMysqlUser("admin");
+                setMysqlPassword(pass);
+                setMysqlDatabase("main_db");
+                setDriver("mysql");
             }
         }
         
@@ -168,46 +171,45 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       return { driver, connString: `redis://${auth}${host}:${port}/${idx}` };
     }
 
-    const uri = (mongoUri || "").trim();
-    if (uri) return { driver: "mongodb" as DbDriver, connString: uri };
+    if (driver === "mysql") {
+      const host = (mysqlHost || "localhost");
+      const port = (mysqlPort || "3306");
+      const user = (mysqlUser || "root");
+      const pass = encodeURIComponent(mysqlPassword || "");
+      const db = (mysqlDatabase || "");
+      return { driver, connString: `mysql://${user}:${pass}@${host}:${port}/${db}` };
+    }
 
-    const user = (mongoUser || "");
-    const pass = (mongoPassword || "");
-    const cred = user && pass ? `${user}:${pass}@` : "";
-    const host = (mongoHost || "localhost");
-    const port = (mongoPort || "27017");
-    const db = (mongoAuthDb || "admin");
+    if (driver === "sqlite") {
+      return { driver, connString: sqlitePath ? `sqlite:///${sqlitePath}` : "" };
+    }
 
-    return {
-      driver: "mongodb" as DbDriver,
-      connString: `mongodb://${cred}${host}:${port}/${db}`,
-    };
+    return { driver, connString: "" };
   };
   
   const handleConnect = async () => {
-    console.log("Attempting to connect...");
     setLoading(true);
     setError("");
 
     try {
         const { driver: drv, connString } = buildConnectionForCurrentDriver();
-        console.log(`Driver: ${drv}, String: ${connString}`);
 
         if (!connString) {
             throw new Error("Connection string is empty.");
         }
 
-        const backendDriver = drv === "mongodb" ? "mongo" : drv;
+        const backendDriver = drv;
         
         await connectDb(connString, backendDriver);
         setConnectionString(connString);
-        setGlobalDriver(drv === "mongodb" ? "mongo" : drv);
+        setGlobalDriver(drv);
 
-        console.log(`Switching view to: ${drv}`);
         if (drv === "redis") {
             switchView("redis");
-        } else if (drv === "mongodb" || drv === "mongo") {
-            switchView("mongo");
+        } else if (drv === "sqlite") {
+            switchView("sqlite");
+        } else if (drv === "mysql") {
+            switchView("mysql");
         } else {
             switchView("postgres");
         }
@@ -243,9 +245,10 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     postgresDatabase, setPostgresDatabase,
 
     redisHost, setRedisHost, redisPort, setRedisPort, redisPassword, setRedisPassword, redisDbIndex, setRedisDbIndex,
-    mongoUri, setMongoUri, mongoHost, setMongoHost, mongoPort, setMongoPort, mongoAuthDb, setMongoAuthDb, mongoUser, setMongoUser, mongoPassword, setMongoPassword,
+    mysqlHost, setMysqlHost, mysqlPort, setMysqlPort, mysqlUser, setMysqlUser, mysqlPassword, setMysqlPassword, mysqlDatabase, setMysqlDatabase,
+    sqlitePath, setSqlitePath,
     
-    loading, dockerStatus, error,
+    loading, dockerStatus, error, setError,
     handleConnect, handleDockerSpinUp
   };
 

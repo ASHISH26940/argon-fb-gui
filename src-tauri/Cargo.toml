@@ -19,7 +19,7 @@ tauri-plugin-fs = "2.0.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 async-trait = "0.1.89"
-sqlx = { version = "0.8.6", features = ["runtime-tokio-native-tls", "postgres", "chrono", "uuid", "json", "rust_decimal"] }
+sqlx = { version = "0.8.6", features = ["runtime-tokio-native-tls", "postgres", "mysql", "sqlite", "chrono", "uuid", "json", "rust_decimal"] }
 rust_decimal = "1"
 tokio = { version = "1.43.0", features = ["full"] }
 bollard = "0.19.4"
@@ -31,5 +31,4 @@ uuid = { version = "1.0", features = ["serde", "v4"] }
 # FIXED: Removed "tokio-runtime" feature (it is default in v3+)
 # FIXED: Removed explicit "bson" crate to avoid version mismatches (use mongodb::bson)
 redis = { version = "0.27", features = ["tokio-comp", "connection-manager"] }
-mongodb = "3.1"
 shell-words = "1.1"

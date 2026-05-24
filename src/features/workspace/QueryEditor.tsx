@@ -1,12 +1,15 @@
-import { LogOut, Play, RefreshCw, Save, ChevronDown, Trash2 } from "lucide-react";
+import { LogOut, Play, RefreshCw, Save } from "lucide-react";
 import { useWorkspace } from "./WorkspaceContext";
-import { useState, useRef, useEffect, useMemo } from "react";
+import { useState, useRef, useMemo } from "react";
+import { useClickOutside } from "../../hooks/useClickOutside";
+import { SavedConnectionsDropdown } from "../../ui/SavedConnectionsDropdown";
 
 export function QueryEditor() {
   const { query, setQuery, runQuery, refreshTables, isRefreshing, disconnect, connectionString, isSaved, savedConnections, handleSaveConnection, handleSelectSaved, handleRemoveSaved } = useWorkspace();
   const [showRunConfirm, setShowRunConfirm] = useState(false);
-  const [showSavedDropdown, setShowSavedDropdown] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useClickOutside(dropdownRef, () => {});
 
   const lineCount = useMemo(() => {
     if (!query || !query.trim()) return 1;
@@ -17,16 +20,6 @@ export function QueryEditor() {
     const rows = Math.min(Math.max(lineCount, 3), 20);
     return `${rows * 1.5 + 2}rem`;
   }, [lineCount]);
-
-  useEffect(() => {
-    const handleClick = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setShowSavedDropdown(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
-  }, []);
 
   const handleRunClick = () => {
     setShowRunConfirm(true);
@@ -75,51 +68,13 @@ export function QueryEditor() {
           </button>
 
           {/* Saved Connections Dropdown */}
-          <div className="relative" ref={dropdownRef}>
-            <button
-              onClick={() => setShowSavedDropdown(!showSavedDropdown)}
-              className="flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-olive/70 bg-white border border-olive/20 hover:bg-olive/5 hover:text-olive rounded-lg transition-all active:scale-95 uppercase tracking-wide"
-            >
-              Saved
-              <ChevronDown size={12} />
-            </button>
-
-            {showSavedDropdown && (
-              <div className="absolute right-0 top-full mt-1 w-72 bg-white border border-olive/20 rounded-xl shadow-xl z-50 max-h-64 overflow-y-auto">
-                {savedConnections.length === 0 ? (
-                  <div className="px-4 py-3 text-xs text-olive/40 text-center">No saved connections</div>
-                ) : (
-                  savedConnections.map((conn) => {
-                    const isCurrent = conn === connectionString;
-                    const label = conn.length > 60 ? conn.slice(0, 57) + "..." : conn;
-                    return (
-                      <div
-                        key={conn}
-                        className={`flex items-center gap-2 px-4 py-2.5 text-xs transition-colors ${
-                          isCurrent ? "bg-copper/5 text-copper font-bold" : "text-olive/80 hover:bg-olive/5"
-                        }`}
-                      >
-                        <button
-                          onClick={() => { setShowSavedDropdown(false); handleSelectSaved(conn); }}
-                          className="flex-1 text-left truncate"
-                          title={conn}
-                        >
-                          {label}
-                          {isCurrent && <span className="ml-2 text-copper/60">(current)</span>}
-                        </button>
-                        <button
-                          onClick={() => { handleRemoveSaved(conn); }}
-                          className="p-1 text-olive/30 hover:text-red-500 rounded hover:bg-red-50 transition-colors shrink-0"
-                          title="Remove"
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            )}
+          <div ref={dropdownRef}>
+            <SavedConnectionsDropdown
+              savedConnections={savedConnections}
+              currentConnection={connectionString}
+              onSelect={(conn) => { handleSelectSaved(conn); }}
+              onRemove={handleRemoveSaved}
+            />
           </div>
 
           {/* Refresh Button */}

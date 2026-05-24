@@ -77,7 +77,7 @@ pub async fn spawn_dev_container(kind: &str, password: Option<String>) -> Docker
     match kind {
         "postgres" => spawn_postgres_container().await,
         "redis" => spawn_redis_container(password).await,
-        "mongo" | "mongodb" => spawn_mongo_container().await,
+        "mysql" => spawn_mysql_container().await,
         other => Err(format!("Unsupported dev db kind: {}", other)),
     }
 }
@@ -196,26 +196,27 @@ pub async fn spawn_redis_container(password_opt: Option<String>) -> DockerResult
     Ok((container_name, port, final_password))
 }
 
-pub async fn spawn_mongo_container() -> DockerResult<(String, u16, String)> {
+pub async fn spawn_mysql_container() -> DockerResult<(String, u16, String)> {
     let docker = connect_docker().await
         .map_err(|e| format!("Failed to connect to Docker: {}", e))?;
 
     let password = generate_password();
     let port = find_free_port();
-    let container_name = format!("argon_mongo_{}", port);
+    let container_name = format!("argon_mysql_{}", port);
 
-    pull_image(&docker, "mongo", "7.0").await?;
+    pull_image(&docker, "mysql", "8.0").await?;
 
     create_and_start_container(
         &docker,
         &container_name,
-        "mongo:7.0",
-        "27017/tcp",
+        "mysql:8.0",
+        "3306/tcp",
         port,
         Some(vec![
-            "MONGO_INITDB_ROOT_USERNAME=admin".to_string(),
-            format!("MONGO_INITDB_ROOT_PASSWORD={}", password),
-            "MONGO_INITDB_DATABASE=main_db".to_string(),
+            "MYSQL_ROOT_PASSWORD=admin".to_string(),
+            format!("MYSQL_PASSWORD={}", password),
+            "MYSQL_USER=admin".to_string(),
+            "MYSQL_DATABASE=main_db".to_string(),
         ]),
         None,
     ).await?;

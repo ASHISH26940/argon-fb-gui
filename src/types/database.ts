@@ -4,15 +4,9 @@ export interface QueryResult {
   rows_affected: number;
 }
 
-export type ConnectionSource =
-  | { type: "Manual" }
-  | { type: "LocalDocker"; details: { container_id: string; port_mapping: number } }
-  | { type: "CloudMumbai"; details: { instance_id: string; private_ip: string; status: string } };
-
 export interface ConnectionConfig {
   id: string;
   name: string;
-  driver: "postgres" | "redis" | "mongo" | "mongodb";
+  driver: "postgres" | "redis" | "mysql" | "sqlite";
   connection_string: string;
-  source: ConnectionSource;
 }

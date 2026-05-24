@@ -7,7 +7,7 @@ import {
   useCallback,
   ReactNode,
 } from "react";
-import { executeSql, connectDb, loadSavedConnections, saveConnection, removeConnection } from "../../api/commands"; 
+import { executeSql, connectDb, loadSavedConnections, saveConnection, removeConnection, connStringToDriver } from "../../api/commands"; 
 import { useGlobalView } from "../../context/GlobalContext";
 
 const executeRedisCommand = executeSql; 
@@ -186,14 +186,13 @@ export function RedisProvider({ children }: { children: ReactNode }) {
 
   const handleSelectSaved = async (conn: string) => {
     try {
-      const scheme = conn.split("://")[0] || "";
-      const drv = scheme === "redis" ? "redis" : "mongo";
+      const drv = connStringToDriver(conn);
       await connectDb(conn, drv);
       setConnectionString(conn);
       setDriver(drv);
       await refreshKeys();
     } catch (e) {
-      alert("Failed to reconnect: " + String(e));
+      setError("Failed to reconnect: " + String(e));
     }
   };
 

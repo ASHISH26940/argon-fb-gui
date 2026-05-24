@@ -69,7 +69,7 @@ export function ResultsTable() {
         );
     }
 
-    const isNumeric = !isNaN(Number(val)) && typeof val !== 'boolean' && val !== "" && val !== "true" && val !== "false";
+    const isNumeric = val !== "" && val !== null && val !== undefined && !isNaN(Number(val)) && typeof val !== 'boolean' && val !== "true" && val !== "false";
     
     if (isNumeric) {
         return (

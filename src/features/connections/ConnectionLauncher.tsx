@@ -2,16 +2,17 @@ import { ConnectionProvider, useConnection } from "./ConnectionContext";
 import { DbTypeSelector } from "./DbTypeSelector";
 import { PostgresForm } from "./PostgresForm";
 import { RedisForm } from "./RedisForm";
-import { MongoForm } from "./MongoForm";
+import { MysqlForm } from "./MysqlForm";
+import { SqliteForm } from "./SqliteForm";
 import { DevModeCard } from "./DevModeCard";
 import { AlertCircle, Database, Trash2, Bookmark } from "lucide-react";
 import { useEffect, useState } from "react";
-import { loadSavedConnections, removeConnection, connectDb } from "../../api/commands";
+import { loadSavedConnections, removeConnection, connectDb, connStringToDriver } from "../../api/commands";
 import { useGlobalView } from "../../context/GlobalContext";
 
 function SavedConnectionsList() {
   const { switchView, setConnectionString, setDriver: setGlobalDriver } = useGlobalView();
-  const { setDriver, setPostgresHost, setPostgresPort, setPostgresUser, setPostgresPassword, setPostgresDatabase, setRedisHost, setRedisPort, setRedisPassword, setRedisDbIndex } = useConnection();
+  const { setDriver, setPostgresHost, setPostgresPort, setPostgresUser, setPostgresPassword, setPostgresDatabase, setRedisHost, setRedisPort, setRedisPassword, setRedisDbIndex, setMysqlHost, setMysqlPort, setMysqlUser, setMysqlPassword, setMysqlDatabase, setSqlitePath, setError } = useConnection();
   const [connections, setConnections] = useState<string[]>([]);
 
   useEffect(() => {
@@ -19,8 +20,7 @@ function SavedConnectionsList() {
   }, []);
 
   const handleConnect = async (conn: string) => {
-    const scheme = conn.split("://")[0] || "";
-    const drv = scheme === "postgres" ? "postgres" : scheme === "redis" ? "redis" : "mongo";
+    const drv = connStringToDriver(conn);
 
     const url = new URL(conn);
     if (drv === "postgres") {
@@ -36,6 +36,16 @@ function SavedConnectionsList() {
       setRedisPort(url.port || "6379");
       setRedisPassword(decodeURIComponent(url.password || ""));
       setRedisDbIndex(url.pathname.replace(/^\//, "") || "0");
+    } else if (drv === "mysql") {
+      setDriver("mysql");
+      setMysqlHost(url.hostname);
+      setMysqlPort(url.port || "3306");
+      setMysqlUser(decodeURIComponent(url.username));
+      setMysqlPassword(decodeURIComponent(url.password || ""));
+      setMysqlDatabase(url.pathname.replace(/^\//, "") || "");
+    } else if (drv === "sqlite") {
+      setDriver("sqlite");
+      setSqlitePath(url.pathname.replace(/^\//, ""));
     }
 
     try {
@@ -43,9 +53,9 @@ function SavedConnectionsList() {
       setConnectionString(conn);
       setGlobalDriver(drv);
 
-      switchView(drv === "postgres" ? "postgres" : drv === "redis" ? "redis" : "mongo");
+      switchView(drv === "postgres" ? "postgres" : drv === "redis" ? "redis" : drv === "sqlite" ? "sqlite" : "mysql");
     } catch (e) {
-      alert("Failed to connect: " + String(e));
+      setError("Failed to connect: " + String(e));
     }
   };
 
@@ -124,7 +134,8 @@ function ConnectionLauncherContent() {
 
                             {driver === "postgres" && <PostgresForm />}
                             {driver === "redis" && <RedisForm />}
-                            {(driver === "mongodb" || driver === "mongo") && <MongoForm />}
+                            {driver === "mysql" && <MysqlForm />}
+                            {driver === "sqlite" && <SqliteForm />}
                         </div>
                     </div>
 

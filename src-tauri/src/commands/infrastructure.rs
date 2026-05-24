@@ -49,10 +49,10 @@ pub async fn detect_containers() -> Vec<DetectedContainer> {
                     container_name: name.into(),
                 });
             }
-        } else if let Some(port_str) = name.strip_prefix("argon_mongo_") {
+        } else if let Some(port_str) = name.strip_prefix("argon_mysql_") {
             if let Ok(port) = port_str.parse::<u16>() {
                 containers.push(DetectedContainer {
-                    driver: "mongo".into(),
+                    driver: "mysql".into(),
                     host: "localhost".into(),
                     port,
                     container_name: name.into(),

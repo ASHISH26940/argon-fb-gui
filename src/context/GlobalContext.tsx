@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, ReactNode } from "react";
 
-export type AppView = "launcher" | "postgres" | "redis" | "mongo";
+export type AppView = "launcher" | "postgres" | "redis" | "mysql" | "sqlite";
 
 interface GlobalViewContextType {
   activeView: AppView;

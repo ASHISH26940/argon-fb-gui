@@ -14,6 +14,7 @@ type Table = { name: string };
 interface WorkspaceContextValue {
   query: string;
   setQuery: (q: string) => void;
+  isRunning: boolean;
   columns: string[];
   results: any[];
   tables: Table[];
@@ -67,6 +68,7 @@ export function WorkspaceProvider({
   driver: string;
 }) {
   const [query, setQuery] = useState("SELECT 1;");
+  const [isRunning, setIsRunning] = useState(false);
   const [results, setResults] = useState<any[]>([]);
   const [columns, setColumns] = useState<string[]>([]);
   const [tables, setTables] = useState<Table[]>([]);
@@ -82,14 +84,17 @@ export function WorkspaceProvider({
   }, []);
 
   const handleSaveConnection = async () => {
-    if (!connectionString) return alert("No connection string to save");
+    if (!connectionString) {
+      setStatusMessage("No connection string to save");
+      return;
+    }
     if (isSaved) return;
     try {
       await saveConn(connectionString);
       setSavedConnections((prev) => [...prev, connectionString]);
       setStatusMessage("Connection saved");
     } catch (e) {
-      alert("Failed to save connection: " + String(e));
+      setStatusMessage("Failed to save connection: " + String(e));
     }
   };
 
@@ -99,7 +104,7 @@ export function WorkspaceProvider({
       // If reconnecting to a different DB, refresh the table list
       await fetchTables();
     } catch (e) {
-      alert("Failed to connect: " + String(e));
+      setStatusMessage("Failed to connect: " + String(e));
     }
   };
 
@@ -119,13 +124,12 @@ export function WorkspaceProvider({
 
   const prepareCellUpdate = (rowIndex: number, column: string, newValue: string) => {
   if (!selectedTable) {
-    alert("Select a table first before editing.");
+    setStatusMessage("Select a table first before editing.");
     return;
   }
 
-  // 1. PROTECT ID COLUMN
   if (column.toLowerCase() === "id") {
-    alert("Primary Key 'ID' cannot be edited.");
+    setStatusMessage("Primary Key 'ID' cannot be edited.");
     return;
   }
 
@@ -134,7 +138,7 @@ export function WorkspaceProvider({
 
   const idValue = row["id"] ?? row["ID"];
   if (!idValue) {
-    alert("Cannot generate UPDATE: this row has no 'id' column.");
+    setStatusMessage("Cannot generate UPDATE: this row has no 'id' column.");
     return;
   }
 
@@ -191,9 +195,10 @@ export function WorkspaceProvider({
 
   const runQuery = async (sqlOverride?: string) => {
     const fullSql = (sqlOverride || query).trim();
-    console.log("Running query. Current Selection:", selectedTable);
-
     if (!fullSql) return;
+
+    setIsRunning(true);
+    setStatusMessage(null);
 
     const statements = fullSql
       .split(';')
@@ -221,7 +226,7 @@ export function WorkspaceProvider({
             } else if (upperLast.startsWith("DROP")) {
               setStatusMessage("Table dropped successfully");
             } else if (upperLast.startsWith("INSERT")) {
-              setStatusMessage(`Inserted successfully`);
+              setStatusMessage("Inserted successfully");
             } else if (upperLast.startsWith("UPDATE") || upperLast.startsWith("DELETE")) {
               setStatusMessage("Query executed successfully");
             } else if (lastRes.columns.length === 0) {
@@ -238,8 +243,9 @@ export function WorkspaceProvider({
       }
 
     } catch (err) {
-      console.error("Query Error:", err);
-      alert("Query Failed: " + String(err));
+      setStatusMessage("Query Failed: " + String(err));
+    } finally {
+      setIsRunning(false);
     }
   };
 
@@ -346,6 +352,7 @@ export function WorkspaceProvider({
       value={{
         query,
         setQuery,
+        isRunning,
         columns,
         results,
         tables,
