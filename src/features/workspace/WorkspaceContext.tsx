@@ -306,7 +306,13 @@ export function WorkspaceProvider({
         const rect = containerRef.current.getBoundingClientRect();
         const newHeight = e.clientY - rect.top;
         const pct = (newHeight / rect.height) * 100;
-        if (pct > 20 && pct < 80) setEditorHeightPercent(pct);
+
+        const lineCount = Math.max(1, (query || "").split("\n").length);
+        const rows = Math.min(Math.max(lineCount, 3), 20);
+        const editorMinPx = rows * 24 + 84;
+        const minPct = Math.min(100, (editorMinPx / rect.height) * 100);
+
+        if (pct > minPct && pct < 80) setEditorHeightPercent(pct);
       }
 
       if (isDraggingSidebar.current) {

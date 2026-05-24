@@ -1,12 +1,22 @@
 import { LogOut, Play, RefreshCw, Save, ChevronDown, Trash2 } from "lucide-react";
 import { useWorkspace } from "./WorkspaceContext";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 
 export function QueryEditor() {
   const { query, setQuery, runQuery, refreshTables, isRefreshing, disconnect, connectionString, isSaved, savedConnections, handleSaveConnection, handleSelectSaved, handleRemoveSaved } = useWorkspace();
   const [showRunConfirm, setShowRunConfirm] = useState(false);
   const [showSavedDropdown, setShowSavedDropdown] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+
+  const lineCount = useMemo(() => {
+    if (!query || !query.trim()) return 1;
+    return Math.max(1, query.split("\n").length);
+  }, [query]);
+
+  const textareaMinHeight = useMemo(() => {
+    const rows = Math.min(Math.max(lineCount, 3), 20);
+    return `${rows * 1.5 + 2}rem`;
+  }, [lineCount]);
 
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
@@ -133,9 +143,10 @@ export function QueryEditor() {
         </div>
       </div>
 
-      <div className="flex-1 relative bg-white">
+      <div className="flex-1 relative bg-white overflow-y-auto">
         <textarea
-          className="w-full h-full p-5 font-mono text-sm resize-none bg-transparent border-none outline-none focus:ring-0 text-dark-green placeholder:text-olive/30 leading-relaxed"
+          className="w-full p-5 font-mono text-sm resize-none bg-transparent border-none outline-none focus:ring-0 text-dark-green placeholder:text-olive/30 leading-relaxed"
+          style={{ minHeight: textareaMinHeight }}
           placeholder="SELECT * FROM table_name;"
           value={query}
           onChange={(e) => setQuery(e.target.value)}

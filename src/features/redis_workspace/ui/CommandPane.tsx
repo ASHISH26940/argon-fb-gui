@@ -1,4 +1,4 @@
-import { Play } from "lucide-react";
+import { Play, LogOut, Save, ChevronDown, Trash2, RefreshCw } from "lucide-react";
 import { useRedis } from "../RedisContext";
 import {
   createColumnHelper,
@@ -8,7 +8,6 @@ import {
 } from "@tanstack/react-table";
 import { useMemo, useState, useRef, useCallback, useEffect } from "react";
 
-// Generic row type
 type ResultRow = Record<string, any>;
 
 export function CommandPane() {
@@ -21,11 +20,39 @@ export function CommandPane() {
     results,
     loading,
     error,
+    connectionString,
+    savedConnections,
+    isSaved,
+    handleSaveConnection,
+    handleSelectSaved,
+    handleRemoveSaved,
+    disconnect,
+    refreshKeys,
   } = useRedis();
+
+  const [showSavedDropdown, setShowSavedDropdown] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClick = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setShowSavedDropdown(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, []);
 
   // --- RESIZE LOGIC ---
   const [topPaneHeight, setTopPaneHeight] = useState(250);
   const isResizing = useRef(false);
+
+  const minTopPaneHeight = useMemo(() => {
+    const lineCount = Math.max(1, (query || "").split("\n").length);
+    const rows = Math.min(Math.max(lineCount, 3), 20);
+    // 24px line height (1.5rem) + fixed header/padding/borders (~100px)
+    return rows * 24 + 100;
+  }, [query]);
 
   const startResizing = useCallback(() => {
     isResizing.current = true;
@@ -43,12 +70,12 @@ export function CommandPane() {
     if (isResizing.current) {
       setTopPaneHeight((prev) => {
         const newHeight = prev + e.movementY;
-        if (newHeight < 100) return 100;
+        if (newHeight < minTopPaneHeight) return minTopPaneHeight;
         if (newHeight > 800) return 800;
         return newHeight;
       });
     }
-  }, []);
+  }, [minTopPaneHeight]);
 
   useEffect(() => {
     window.addEventListener("mousemove", handleMouseMove);
@@ -126,16 +153,88 @@ export function CommandPane() {
         style={{ height: topPaneHeight }}
       >
         <div className="flex-none flex items-center justify-between p-4 border-b border-[#EBE5CE]">
-          <h2 className="text-sm font-semibold tracking-wider uppercase text-[#606C38]">
-            Redis Command
-          </h2>
-          <button
-            onClick={() => runQuery()}
-            disabled={loading}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-[#BC6C25] rounded-md hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {loading ? "Running..." : <><Play className="w-4 h-4 fill-white" /> Run Query</>}
-          </button>
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-semibold tracking-wider uppercase text-[#606C38]">
+              Redis Command
+            </h2>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={disconnect}
+              className="flex items-center gap-2 px-3 py-1.5 text-xs font-bold text-[#606C38] bg-white border border-[#EBE5CE] hover:bg-red-50 hover:text-red-600 rounded-md transition-all active:scale-95 uppercase tracking-wide"
+              title="Disconnect"
+            >
+              <LogOut size={12} />
+              Disconnect
+            </button>
+
+            <button
+              onClick={refreshKeys}
+              className="p-1.5 text-[#606C38] hover:bg-black/5 rounded-md transition-colors"
+              title="Refresh keys"
+            >
+              <RefreshCw size={14} />
+            </button>
+
+            <button
+              onClick={handleSaveConnection}
+              disabled={isSaved}
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold uppercase tracking-wide rounded-md transition-all active:scale-95 ${
+                isSaved
+                  ? "text-[#606C38]/40 bg-[#EBE5CE]/50 cursor-default"
+                  : "text-[#606C38] bg-white border border-[#EBE5CE] hover:bg-[#F9F5D7]"
+              }`}
+              title={isSaved ? "Already saved" : "Save connection"}
+            >
+              <Save size={12} />
+              Save
+            </button>
+
+            <div className="relative" ref={dropdownRef}>
+              <button
+                onClick={() => setShowSavedDropdown(!showSavedDropdown)}
+                disabled={savedConnections.length === 0}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#606C38] bg-white border border-[#EBE5CE] hover:bg-[#F9F5D7] rounded-md transition-all active:scale-95 uppercase tracking-wide disabled:opacity-40 disabled:cursor-default"
+              >
+                Saved
+                <ChevronDown size={12} />
+              </button>
+              {showSavedDropdown && savedConnections.length > 0 && (
+                <div className="absolute right-0 top-full mt-1 w-72 bg-white border border-[#EBE5CE] rounded-lg shadow-lg z-50 py-1 max-h-48 overflow-y-auto">
+                  {savedConnections.map((conn) => {
+                    const label = conn.length > 55 ? conn.slice(0, 52) + "..." : conn;
+                    const isCurrent = conn === connectionString;
+                    return (
+                      <div
+                        key={conn}
+                        onClick={() => { handleSelectSaved(conn); setShowSavedDropdown(false); }}
+                        className={`flex items-center justify-between px-3 py-2 text-xs cursor-pointer hover:bg-[#F9F5D7] transition-colors ${
+                          isCurrent ? "bg-[#DDA15E]/10 font-semibold" : ""
+                        }`}
+                      >
+                        <span className="truncate">{label}</span>
+                        {isCurrent ? <span className="text-[#DDA15E] text-[10px] ml-1">(current)</span> : null}
+                        <button
+                          onClick={(e) => { e.stopPropagation(); handleRemoveSaved(conn); }}
+                          className="p-1 rounded text-[#606C38]/30 hover:text-red-500 hover:bg-red-50 ml-1 shrink-0"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <button
+              onClick={() => runQuery()}
+              disabled={loading}
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-[#BC6C25] rounded-md hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {loading ? "Running..." : <><Play className="w-4 h-4 fill-white" /> Run Query</>}
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 p-4 font-mono text-sm min-h-0">

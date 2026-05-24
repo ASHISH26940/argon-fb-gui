@@ -1,4 +1,4 @@
-import { Search, Database, RefreshCw, Key } from "lucide-react";
+import { Search, Database, Key } from "lucide-react";
 import { useRedis } from "../RedisContext";
 import { useState } from "react";
 
@@ -7,7 +7,6 @@ export function Explorer() {
     keys, 
     selectedKey, 
     selectKey, 
-    refreshKeys, 
     sidebarWidth,
     handleSidebarResizeMouseDown
   } = useRedis();
@@ -30,9 +29,6 @@ export function Explorer() {
             {filtered.length}/{keys.length}
           </span>
         </div>
-        <button onClick={refreshKeys} className="p-1 hover:bg-black/5 rounded text-[#606C38]">
-          <RefreshCw className="w-4 h-4" />
-        </button>
       </div>
 
       <div className="p-2 border-b border-[#EBE5CE]">

@@ -1,5 +1,3 @@
-// src/features/workspace/redis_workspace/RedisContext.tsx
-
 import {
   createContext,
   useContext,
@@ -9,24 +7,19 @@ import {
   useCallback,
   ReactNode,
 } from "react";
-// Using generic executeSql as placeholder based on your setup
-import { executeSql } from "../../api/commands"; 
+import { executeSql, connectDb, loadSavedConnections, saveConnection, removeConnection } from "../../api/commands"; 
+import { useGlobalView } from "../../context/GlobalContext";
 
-// If you don't have a specific redis command, we assume you route it via executeSql
-// or you need to import the correct function.
-// For now, we alias it to match your usage intent:
 const executeRedisCommand = executeSql; 
 
 interface RedisContextValue {
   command: string;
   setCommand: (cmd: string) => void;
-  // Alias 'query' to 'command' for compatibility if needed
   query: string; 
   setQuery: (q: string) => void;
   
   history: string[];
   
-  // Alias 'results' to 'output' for compatibility
   output: any;
   results: any; 
   
@@ -34,7 +27,6 @@ interface RedisContextValue {
   selectedKey: string | null;
   selectKey: (key: string) => void;
   runCommand: (cmdOverride?: string) => Promise<void>;
-  // Alias runQuery
   runQuery: (cmdOverride?: string) => Promise<void>;
   
   refreshKeys: () => Promise<void>;
@@ -45,6 +37,15 @@ interface RedisContextValue {
   setPrettify: (val: boolean) => void;
   loading: boolean;
   error: string;
+
+  // --- Saved Connections ---
+  connectionString: string;
+  savedConnections: string[];
+  isSaved: boolean;
+  handleSaveConnection: () => Promise<void>;
+  handleSelectSaved: (conn: string) => Promise<void>;
+  handleRemoveSaved: (conn: string) => Promise<void>;
+  disconnect: () => void;
 
   // --- Resize State ---
   sidebarWidth: number;
@@ -57,6 +58,7 @@ interface RedisContextValue {
 const RedisContext = createContext<RedisContextValue | null>(null);
 
 export function RedisProvider({ children }: { children: ReactNode }) {
+  const { connectionString, setConnectionString, setDriver, disconnect: goToLauncher } = useGlobalView();
   const [command, setCommand] = useState("");
   const [history, setHistory] = useState<string[]>([]);
   const [output, setOutput] = useState<any>(null);
@@ -67,6 +69,11 @@ export function RedisProvider({ children }: { children: ReactNode }) {
   const [prettify, setPrettify] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  // Saved Connections
+  const [savedConnections, setSavedConnections] = useState<string[]>([]);
+
+  const isSaved = savedConnections.includes(connectionString);
 
   // Resize States
   const [sidebarWidth, setSidebarWidth] = useState(256);
@@ -79,30 +86,52 @@ export function RedisProvider({ children }: { children: ReactNode }) {
     try {
       const res = await executeRedisCommand("KEYS *");
       
-      // FIX 1: Strict Array Check
       if (res && Array.isArray(res.rows)) {
          setKeys(res.rows.map((r:any) => {
-             // Handle different row formats safely
-             if (Array.isArray(r)) return r[0]; // ["keyname"]
-             if (typeof r === 'object' && r !== null) return Object.values(r)[0]; // {Result: "keyname"}
-             return r; // "keyname"
+             if (Array.isArray(r)) return r[0];
+             if (typeof r === 'object' && r !== null) return Object.values(r)[0];
+             return r;
          }).sort());
       } else if (Array.isArray(res)) {
          setKeys(res.sort());
       } else {
-         // Graceful fallback prevents crash
          console.warn("KEYS * returned non-array structure:", res);
          setKeys([]); 
       }
     } catch (err) {
       console.error("Failed to fetch keys:", err);
-      // Optional: setError(String(err)); 
     }
   };
 
+  // Load saved connections on mount
   useEffect(() => {
-    refreshKeys();
+    loadSavedConnections().then(setSavedConnections).catch(() => {});
   }, []);
+
+  // Auto-refresh keys every 4 minutes
+  useEffect(() => {
+    const interval = setInterval(() => { refreshKeys(); }, 240000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // Health check via PING every 1 minute
+  useEffect(() => {
+    const check = async () => {
+      try {
+        await executeRedisCommand("PING");
+      } catch {
+        // silently track disconnection
+      }
+    };
+    check();
+    const interval = setInterval(check, 60000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // Initial key load
+  useEffect(() => {
+    if (connectionString) refreshKeys();
+  }, [connectionString]);
 
   const runCommand = async (cmdOverride?: string) => {
     const cmdToRun = (cmdOverride || command).trim();
@@ -119,8 +148,6 @@ export function RedisProvider({ children }: { children: ReactNode }) {
     try {
       const res = await executeRedisCommand(cmdToRun);
       
-      // FIX 2: Ensure output is strictly what UI expects (an object with rows)
-      // If res is null/undefined, default to empty object to prevent UI crash
       const safeOutput = res || { columns: [], rows: [] };
       setOutput(safeOutput); 
 
@@ -138,15 +165,45 @@ export function RedisProvider({ children }: { children: ReactNode }) {
 
   const selectKey = async (key: string) => {
     setSelectedKey(key);
-    // Auto-populate command
     setCommand(`GET ${key}`);
-    // Optionally auto-run: await runCommand(`GET ${key}`);
   };
 
   const clearOutput = () => {
     setOutput(null);
     setCommand("");
     setError("");
+  };
+
+  // Saved connections handlers
+  const handleSaveConnection = async () => {
+    try {
+      await saveConnection(connectionString);
+      setSavedConnections((prev) => prev.includes(connectionString) ? prev : [...prev, connectionString]);
+    } catch (e) {
+      console.error("Failed to save connection:", e);
+    }
+  };
+
+  const handleSelectSaved = async (conn: string) => {
+    try {
+      const scheme = conn.split("://")[0] || "";
+      const drv = scheme === "redis" ? "redis" : "mongo";
+      await connectDb(conn, drv);
+      setConnectionString(conn);
+      setDriver(drv);
+      await refreshKeys();
+    } catch (e) {
+      alert("Failed to reconnect: " + String(e));
+    }
+  };
+
+  const handleRemoveSaved = async (conn: string) => {
+    await removeConnection(conn);
+    setSavedConnections((prev) => prev.filter((c) => c !== conn));
+  };
+
+  const disconnect = () => {
+    goToLauncher();
   };
 
   // Resize Handlers
@@ -164,7 +221,7 @@ export function RedisProvider({ children }: { children: ReactNode }) {
 
   const handleMouseMove = useCallback((e: MouseEvent) => {
     if (isDraggingSidebar.current) {
-      const newWidth = e.clientX - 64; 
+      const newWidth = e.clientX; 
       if (newWidth >= 150 && newWidth <= 600) setSidebarWidth(newWidth);
     }
     if (isDraggingCommandPane.current && containerRef.current) {
@@ -199,7 +256,6 @@ export function RedisProvider({ children }: { children: ReactNode }) {
         
         history, 
         output, 
-        // FIX 3: Alias results safely. If output is null, provide valid empty array
         results: output?.rows || [], 
         
         keys, selectedKey, selectKey, 
@@ -209,6 +265,11 @@ export function RedisProvider({ children }: { children: ReactNode }) {
         refreshKeys, clearOutput,
         prettify, setPrettify,
         loading, error,
+
+        connectionString, savedConnections, isSaved,
+        handleSaveConnection, handleSelectSaved, handleRemoveSaved,
+        disconnect,
+
         sidebarWidth, handleSidebarResizeMouseDown,
         commandPaneHeightPercent, handleCommandPaneResizeMouseDown,
         containerRef

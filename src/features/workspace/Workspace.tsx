@@ -56,7 +56,7 @@ function WorkspaceShell() {
         className="flex-1 flex flex-col min-w-0 bg-white shadow-xl shadow-[#606C38]/5 relative h-full"
       >
         {/* Top Pane */}
-        <div style={{ height: `${editorHeightPercent}%` }} className="flex flex-col min-h-[20%]">
+        <div style={{ height: `${editorHeightPercent}%` }} className="flex flex-col min-h-fit">
           <QueryEditor />
         </div>
 
