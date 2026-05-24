@@ -4,6 +4,7 @@ use crate::models::result::QueryResult;
 use super::DatabaseDriver;
 use std::collections::HashMap;
 
+#[derive(Default)]
 pub struct RedisDriver {
     connection: Option<MultiplexedConnection>,
     client: Option<Client>,
@@ -11,10 +12,9 @@ pub struct RedisDriver {
 
 impl RedisDriver {
     pub fn new() -> Self {
-        Self { connection: None, client: None }
+        Self::default()
     }
 
-    // Helper to convert any Redis Value leaf node to a String
     fn value_to_string(&self, val: &Value) -> String {
         match val {
             Value::Nil => "nil".to_string(),
@@ -24,10 +24,8 @@ impl RedisDriver {
             Value::Okay => "OK".to_string(),
             Value::Double(f) => f.to_string(),
             Value::Boolean(b) => b.to_string(),
-            Value::BigNumber(n) => n.to_string(), // Requires generic BigInt handling usually, usually fmt::Display
+            Value::BigNumber(n) => n.to_string(),
             Value::ServerError(e) => format!("Error: {:?}", e),
-            
-            // Complex types - just describe them if they appear as a leaf
             Value::Array(arr) => format!("[Array: {} items]", arr.len()),
             Value::Map(items) => format!("[Map: {} items]", items.len()),
             Value::Set(items) => format!("[Set: {} items]", items.len()),
@@ -37,17 +35,13 @@ impl RedisDriver {
         }
     }
 
-    // Helper to transform a Redis Value into our tabular "Rows" format
     fn parse_redis_value(&self, val: Value) -> Vec<HashMap<String, String>> {
         match val {
-            // 1. Scalar Values -> Single row, single "Result" column
             Value::Nil | Value::Int(_) | Value::BulkString(_) | Value::SimpleString(_) | 
             Value::Okay | Value::Double(_) | Value::Boolean(_) | Value::BigNumber(_) |
             Value::ServerError(_) | Value::VerbatimString{..} => {
                 vec![self.single_col_row("Result", self.value_to_string(&val))]
             },
-
-            // 2. Lists/Sets -> Multiple rows, "Index" and "Value" columns
             Value::Array(items) | Value::Set(items) | Value::Push { data: items, .. } => {
                 items.iter().enumerate().map(|(i, item)| {
                     let mut map = HashMap::new();
@@ -56,8 +50,6 @@ impl RedisDriver {
                     map
                 }).collect()
             },
-
-            // 3. Maps -> Multiple rows, "Key" and "Value" columns
             Value::Map(items) => {
                 items.into_iter().map(|(k, v)| {
                     let mut map = HashMap::new();
@@ -66,8 +58,6 @@ impl RedisDriver {
                     map
                 }).collect()
             },
-            
-            // 4. Attributes -> Recurse on the actual data
             Value::Attribute { data, .. } => self.parse_redis_value(*data),
         }
     }
@@ -82,7 +72,6 @@ impl RedisDriver {
 #[async_trait]
 impl DatabaseDriver for RedisDriver {
     async fn connect(&mut self, connection_string: &str) -> Result<(), String> {
-        // Connection string e.g. "redis://127.0.0.1:6379/"
         let client = Client::open(connection_string).map_err(|e| e.to_string())?;
         let conn = client.get_multiplexed_async_connection().await.map_err(|e| e.to_string())?;
         self.client = Some(client);
@@ -98,8 +87,6 @@ impl DatabaseDriver for RedisDriver {
 
     async fn execute(&self, query: &str) -> Result<QueryResult, String> {
         let mut conn = self.connection.clone().ok_or("Not connected")?;
-        
-        // Use shell-words to safely split string: SET k "value with spaces" -> ["SET", "k", "value with spaces"]
         let parts = shell_words::split(query).map_err(|e| format!("Parse error: {}", e))?;
         
         if parts.is_empty() { return Ok(QueryResult::empty()); }
@@ -113,8 +100,6 @@ impl DatabaseDriver for RedisDriver {
         }
 
         let value: Value = cmd.query_async(&mut conn).await.map_err(|e| e.to_string())?;
-        
-        // Dynamically determine column names based on the result structure
         let (columns, rows) = match &value {
              Value::Map(_) => (vec!["Key".to_string(), "Value".to_string()], self.parse_redis_value(value)),
              Value::Array(_) | Value::Set(_) | Value::Push{..} => (vec!["Index".to_string(), "Value".to_string()], self.parse_redis_value(value)),
@@ -128,9 +113,4 @@ impl DatabaseDriver for RedisDriver {
         })
     }
 
-    async fn get_tables(&self) -> Result<Vec<String>, String> {
-        // Redis has no tables. We could return "Keys" but querying all keys is dangerous.
-        // Returning empty lets the frontend handle it (maybe showing a "Key Search" input instead).
-        Ok(vec![]) 
-    }
 }

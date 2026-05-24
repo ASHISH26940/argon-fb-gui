@@ -2,7 +2,7 @@ import { useState} from "react";
 import { useWorkspace } from "./WorkspaceContext";
 
 export function ResultsTable() {
-  const { columns, results, prepareCellUpdate } = useWorkspace();
+  const { columns, results, prepareCellUpdate, statusMessage } = useWorkspace();
 
   const [editingCell, setEditingCell] = useState<{
     rowIndex: number;
@@ -58,11 +58,7 @@ export function ResultsTable() {
             <select
                 autoFocus
                 value={tempValue}
-                onChange={(e) => {
-                    setTempValue(e.target.value);
-                    // Auto-commit dropdowns for better UX? Or require Enter. 
-                    // Let's keep it manual (Enter/Blur) to be safe, or just focus input.
-                }}
+                onChange={(e) => setTempValue(e.target.value)}
                 onBlur={commitEdit}
                 onKeyDown={handleKeyDown}
                 className="w-full -ml-1 -my-1 px-1 py-0.5 text-sm font-mono bg-white border border-copper rounded shadow-sm outline-none text-olive h-7"
@@ -73,9 +69,6 @@ export function ResultsTable() {
         );
     }
 
-    // 2. NUMERIC (Check if it parses as number and isn't empty string)
-    // We use type="number" to enforce numeric input
-    // Simple check: !isNaN and not boolean
     const isNumeric = !isNaN(Number(val)) && typeof val !== 'boolean' && val !== "" && val !== "true" && val !== "false";
     
     if (isNumeric) {
@@ -109,7 +102,6 @@ export function ResultsTable() {
 
 
   if (isTrulyEmpty) {
-      // ... (Existing Empty State Code) ...
       return (
       <div className="h-full w-full flex flex-col bg-cream/30">
         <div className="flex items-center gap-2 px-5 py-3 border-b border-olive/10">
@@ -119,7 +111,11 @@ export function ResultsTable() {
           </h3>
         </div>
         <div className="flex-1 flex items-center justify-center text-sm text-olive/40 italic font-mono">
-          0 rows returned
+          {statusMessage ? (
+            <span className="text-olive/60 not-italic">{statusMessage}</span>
+          ) : (
+            "0 rows returned"
+          )}
         </div>
       </div>
     );

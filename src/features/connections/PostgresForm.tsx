@@ -1,7 +1,7 @@
-import { Server, Database, Eye, EyeOff, AlertCircle, Info, CheckCircle, XCircle } from "lucide-react";
+import { Server, Database, Eye, EyeOff, XCircle } from "lucide-react";
 import { useConnection } from "./ConnectionContext";
 import { useState, useEffect } from "react";
-import { listen } from "@tauri-apps/api/event"; // Import listen
+import { listen } from "@tauri-apps/api/event";
 
 export function PostgresForm() {
   const {
@@ -23,15 +23,11 @@ export function PostgresForm() {
 
   const [showPassword, setShowPassword] = useState(false);
 
-  // --- NEW: Listen for Docker Success Event ---
   useEffect(() => {
     const unlisten = listen<string>("docker-success", (event) => {
       const msg = event.payload;
-      
-      // Check if this is a Postgres event
+
       if (msg.toLowerCase().includes("postgres")) {
-        // Parse the message string from Rust: 
-        // "Created postgres container 'argon_pg_12345' on port 12345. Password: some_password"
         
         const portMatch = msg.match(/port (\d+)/);
         const passMatch = msg.match(/Password: (\S+)/);
@@ -44,7 +40,6 @@ export function PostgresForm() {
           setPostgresPassword(passMatch[1]);
         }
 
-        // Set other defaults if they aren't set yet
         setPostgresHost("localhost");
         setPostgresUser("admin");
         setPostgresDatabase("main_db");

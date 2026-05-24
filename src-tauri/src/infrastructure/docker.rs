@@ -5,19 +5,75 @@ use futures_util::stream::StreamExt;
 use rand::Rng;
 use rand::distr::Alphanumeric;
 use std::collections::HashMap;
-
+use std::env;
+use std::path::PathBuf;
+use std::process::Command;
 type DockerResult<T> = Result<T, String>;
 
 pub async fn check_docker_status() -> bool {
-    let docker = match Docker::connect_with_local_defaults() {
-        Ok(d) => d,
-        Err(_) => return false,
-    };
-    docker.ping().await.is_ok()
+    // Use the Docker CLI as the canonical check — it handles contexts,
+    // DOCKER_HOST, and socket discovery correctly.
+    let Ok(status) = Command::new("docker")
+        .args(["info"])
+        .output() else { return false };
+    status.status.success()
 }
 
-/// Generic entry for dev containers
-pub async fn spawn_dev_container(kind: &str,password:Option<String>) -> DockerResult<(String, u16, String)> {
+async fn connect_docker() -> Result<Docker, bollard::errors::Error> {
+    let mut candidates: Vec<String> = Vec::new();
+
+    // Default Docker socket
+    candidates.push("unix:///var/run/docker.sock".to_string());
+
+    // Docker Desktop on Linux
+    if let Ok(home) = env::var("HOME") {
+        candidates.push(format!("unix://{}/.docker/desktop/docker.sock", home));
+    }
+
+    // Rootless Docker
+    if let Ok(xdg) = env::var("XDG_RUNTIME_DIR") {
+        candidates.push(format!("unix://{}/docker.sock", xdg));
+    }
+
+    // DOCKER_HOST env var
+    if let Ok(host) = env::var("DOCKER_HOST") {
+        candidates.push(host);
+    }
+
+    // Try to read the socket path from `docker context inspect`
+    if let Ok(output) = Command::new("docker").args(["context", "inspect"]).output() {
+        if output.status.success() {
+            if let Ok(text) = String::from_utf8(output.stdout) {
+                if let Ok(ctx) = serde_json::from_str::<serde_json::Value>(&text) {
+                    if let Some(endpoint) = ctx[0]["Endpoints"]["docker"]["Host"]
+                        .as_str()
+                        .or_else(|| ctx.get("Endpoints").and_then(|e| e.get("docker")).and_then(|d| d.get("Host")).and_then(|h| h.as_str()))
+                    {
+                        // Docker context returns endpoints like "unix:///path/to/sock"
+                        // or "docker-desktop://..." for Docker Desktop. Push it as the
+                        // highest-priority candidate.
+                        candidates.insert(0, endpoint.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    for host in candidates {
+        if let Some(path) = host.strip_prefix("unix://") {
+            if !PathBuf::from(path).exists() {
+                continue;
+            }
+            if let Ok(d) = Docker::connect_with_unix(&host, 10, bollard::API_DEFAULT_VERSION) {
+                return Ok(d);
+            }
+        }
+    }
+
+    Docker::connect_with_local_defaults()
+}
+
+pub async fn spawn_dev_container(kind: &str, password: Option<String>) -> DockerResult<(String, u16, String)> {
     match kind {
         "postgres" => spawn_postgres_container().await,
         "redis" => spawn_redis_container(password).await,
@@ -26,46 +82,38 @@ pub async fn spawn_dev_container(kind: &str,password:Option<String>) -> DockerRe
     }
 }
 
-
-
-
-pub async fn spawn_postgres_container() -> DockerResult<(String, u16, String)> {
-    let docker = Docker::connect_with_local_defaults()
-        .map_err(|e| format!("Failed to connect to Docker: {}", e))?;
-
-    let password = generate_password();
-    let port = find_free_port();
-    let container_name = format!("argon_pg_{}", port);
-    let image_tag = "postgres:16-alpine";
-
-    // 1. Pull image
-    let create_image_options = Some(CreateImageOptions {
-        from_image: Some("postgres".to_string()),
-        tag: Some("16-alpine".to_string()),
+async fn pull_image(docker: &Docker, image: &str, tag: &str) -> DockerResult<()> {
+    let options = Some(CreateImageOptions {
+        from_image: Some(image.to_string()),
+        tag: Some(tag.to_string()),
         ..Default::default()
     });
-
-    let mut stream = docker.create_image(create_image_options, None, None);
+    let mut stream = docker.create_image(options, None, None);
     while let Some(result) = stream.next().await {
-        if let Err(e) = result {
-            return Err(format!("Failed to pull image: {}", e));
-        }
+        result.map_err(|e| format!("Failed to pull {}:{} image: {}", image, tag, e))?;
     }
+    Ok(())
+}
 
-    // 2. Create container
+async fn create_and_start_container(
+    docker: &Docker,
+    container_name: &str,
+    image_tag: &str,
+    container_port: &str,
+    host_port: u16,
+    env: Option<Vec<String>>,
+    cmd: Option<Vec<String>>,
+) -> DockerResult<()> {
     let config = ContainerCreateBody {
         image: Some(image_tag.to_string()),
-        env: Some(vec![
-            "POSTGRES_USER=admin".to_string(),
-            format!("POSTGRES_PASSWORD={}", password),
-            "POSTGRES_DB=main_db".to_string(),
-        ]),
+        env,
+        cmd,
         host_config: Some(HostConfig {
             port_bindings: Some(HashMap::from([(
-                "5432/tcp".to_string(),
+                container_port.to_string(),
                 Some(vec![PortBinding {
                     host_ip: Some("127.0.0.1".to_string()),
-                    host_port: Some(port.to_string()),
+                    host_port: Some(host_port.to_string()),
                 }]),
             )])),
             ..Default::default()
@@ -74,9 +122,8 @@ pub async fn spawn_postgres_container() -> DockerResult<(String, u16, String)> {
     };
 
     let options = Some(CreateContainerOptions {
-        name: Some(container_name.clone()),
-        platform: "".to_string(),
-        ..Default::default()
+        name: Some(container_name.to_string()),
+        platform: String::new(),
     });
 
     docker
@@ -84,152 +131,94 @@ pub async fn spawn_postgres_container() -> DockerResult<(String, u16, String)> {
         .await
         .map_err(|e| format!("Failed to create container: {}", e))?;
 
-    // 3. Start container
     docker
-        .start_container(&container_name, None::<bollard::query_parameters::StartContainerOptions>)
+        .start_container(container_name, None::<bollard::query_parameters::StartContainerOptions>)
         .await
         .map_err(|e| format!("Failed to start container: {}", e))?;
+
+    Ok(())
+}
+
+pub async fn spawn_postgres_container() -> DockerResult<(String, u16, String)> {
+    let docker = connect_docker().await
+        .map_err(|e| format!("Failed to connect to Docker: {}", e))?;
+
+    let password = generate_password();
+    let port = find_free_port();
+    let container_name = format!("argon_pg_{}", port);
+
+    pull_image(&docker, "postgres", "16-alpine").await?;
+
+    create_and_start_container(
+        &docker,
+        &container_name,
+        "postgres:16-alpine",
+        "5432/tcp",
+        port,
+        Some(vec![
+            "POSTGRES_USER=admin".to_string(),
+            format!("POSTGRES_PASSWORD={}", password),
+            "POSTGRES_DB=main_db".to_string(),
+        ]),
+        None,
+    ).await?;
 
     Ok((container_name, port, password))
 }
 
 pub async fn spawn_redis_container(password_opt: Option<String>) -> DockerResult<(String, u16, String)> {
-    let docker = Docker::connect_with_local_defaults()
+    let docker = connect_docker().await
         .map_err(|e| format!("Failed to connect to Docker: {}", e))?;
 
-    // Determine password mode:
-    // - If password provided: use it with --requirepass
-    // - If no password: run without --requirepass (NO AUTH)
     let (final_password, cmd) = match password_opt {
         Some(pwd) if !pwd.is_empty() => (
             pwd.clone(),
-            vec![
-                "redis-server".to_string(),
-                "--requirepass".to_string(),
-                pwd,
-            ]
+            vec!["redis-server".to_string(), "--requirepass".to_string(), pwd],
         ),
-        _ => (
-            "".to_string(), 
-            vec!["redis-server".to_string()]
-        ),
+        _ => ("".to_string(), vec!["redis-server".to_string()]),
     };
 
     let port = find_free_port();
     let container_name = format!("argon_redis_{}", port);
-    let image_tag = "redis:7-alpine";
 
-    // ... (image pulling logic) ...
-    // Pull image (Copy-pasted for completeness or referenced)
-    let create_image_options = Some(CreateImageOptions {
-        from_image: Some("redis".to_string()),
-        tag: Some("7-alpine".to_string()),
-        ..Default::default()
-    });
+    pull_image(&docker, "redis", "7-alpine").await?;
 
-    let mut stream = docker.create_image(create_image_options, None, None);
-    while let Some(result) = stream.next().await {
-        if let Err(e) = result {
-            return Err(format!("Failed to pull Redis image: {}", e));
-        }
-    }
-
-    // ... (container creation) ...
-    let config = ContainerCreateBody {
-        image: Some(image_tag.to_string()),
-        cmd: Some(cmd), // Use the dynamic command
-        host_config: Some(HostConfig {
-            port_bindings: Some(HashMap::from([(
-                "6379/tcp".to_string(),
-                Some(vec![PortBinding {
-                    host_ip: Some("127.0.0.1".to_string()),
-                    host_port: Some(port.to_string()),
-                }]),
-            )])),
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
-
-    // ... (rest is same) ...
-    let options = Some(CreateContainerOptions {
-        name: Some(container_name.clone()),
-        platform: "".to_string(),
-        ..Default::default()
-    });
-
-    docker
-        .create_container(options, config)
-        .await
-        .map_err(|e| format!("Failed to create Redis container: {}", e))?;
-
-    docker
-        .start_container(&container_name, None::<bollard::query_parameters::StartContainerOptions>)
-        .await
-        .map_err(|e| format!("Failed to start Redis container: {}", e))?;
+    create_and_start_container(
+        &docker,
+        &container_name,
+        "redis:7-alpine",
+        "6379/tcp",
+        port,
+        None,
+        Some(cmd),
+    ).await?;
 
     Ok((container_name, port, final_password))
 }
 
 pub async fn spawn_mongo_container() -> DockerResult<(String, u16, String)> {
-    let docker = Docker::connect_with_local_defaults()
+    let docker = connect_docker().await
         .map_err(|e| format!("Failed to connect to Docker: {}", e))?;
 
     let password = generate_password();
     let port = find_free_port();
     let container_name = format!("argon_mongo_{}", port);
-    let image_tag = "mongo:7.0";
 
-    // Pull image
-    let create_image_options = Some(CreateImageOptions {
-        from_image: Some("mongo".to_string()),
-        tag: Some("7.0".to_string()),
-        ..Default::default()
-    });
+    pull_image(&docker, "mongo", "7.0").await?;
 
-    let mut stream = docker.create_image(create_image_options, None, None);
-    while let Some(result) = stream.next().await {
-        if let Err(e) = result {
-            return Err(format!("Failed to pull Mongo image: {}", e));
-        }
-    }
-
-    // Use official env vars to create root user
-    let config = ContainerCreateBody {
-        image: Some(image_tag.to_string()),
-        env: Some(vec![
+    create_and_start_container(
+        &docker,
+        &container_name,
+        "mongo:7.0",
+        "27017/tcp",
+        port,
+        Some(vec![
             "MONGO_INITDB_ROOT_USERNAME=admin".to_string(),
             format!("MONGO_INITDB_ROOT_PASSWORD={}", password),
             "MONGO_INITDB_DATABASE=main_db".to_string(),
         ]),
-        host_config: Some(HostConfig {
-            port_bindings: Some(HashMap::from([(
-                "27017/tcp".to_string(),
-                Some(vec![PortBinding {
-                    host_ip: Some("127.0.0.1".to_string()),
-                    host_port: Some(port.to_string()),
-                }]),
-            )])),
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
-
-    let options = Some(CreateContainerOptions {
-        name: Some(container_name.clone()),
-        platform: "".to_string(),
-        ..Default::default()
-    });
-
-    docker
-        .create_container(options, config)
-        .await
-        .map_err(|e| format!("Failed to create Mongo container: {}", e))?;
-
-    docker
-        .start_container(&container_name, None::<bollard::query_parameters::StartContainerOptions>)
-        .await
-        .map_err(|e| format!("Failed to start Mongo container: {}", e))?;
+        None,
+    ).await?;
 
     Ok((container_name, port, password))
 }

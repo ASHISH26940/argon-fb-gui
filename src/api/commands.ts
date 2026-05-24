@@ -21,7 +21,20 @@ export const spinUpDocker = async (kind: string): Promise<string> => {
   return await invoke("spin_up_docker", { kind });
 };
 
-// 4. Test/Debug
+// 4. Saved Connections
+export const loadSavedConnections = async (): Promise<string[]> => {
+  return await invoke("load_saved_connections");
+};
+
+export const saveConnection = async (connectionString: string): Promise<void> => {
+  return await invoke("save_connection", { connectionString });
+};
+
+export const removeConnection = async (connectionString: string): Promise<void> => {
+  return await invoke("remove_connection", { connectionString });
+};
+
+// 5. Test/Debug
 export const greet = async (name: string): Promise<string> => {
   return await invoke("greet", { name });
 };

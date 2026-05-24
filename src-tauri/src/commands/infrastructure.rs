@@ -3,14 +3,12 @@ use crate::infrastructure::docker;
 
 #[command]
 pub async fn spin_up_docker(window: Window, kind: String, password: Option<String>) -> Result<String, String> {
-    // 1. Normalize the input (e.g. "Redis" -> "redis")
     let kind = kind.to_lowercase();
     
-    // 2. Emit initial status
     window.emit("docker-status", format!("Checking Docker daemon for {}...", kind)).unwrap();
 
     if !docker::check_docker_status().await {
-        return Err("Docker is not running. Please start Docker Desktop.".to_string());
+        return Err("Docker is not running. Please start Docker Desktop and try again.".to_string());
     }
 
     window.emit("docker-status", format!("Pulling {} image...", kind)).unwrap();

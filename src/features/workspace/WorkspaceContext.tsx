@@ -7,7 +7,7 @@ import {
   useCallback,
   ReactNode,
 } from "react";
-import { executeSql } from "../../api/commands";
+import { executeSql, loadSavedConnections, saveConnection as saveConn, removeConnection as removeConn } from "../../api/commands";
 
 type Table = { name: string };
 
@@ -19,7 +19,7 @@ interface WorkspaceContextValue {
   tables: Table[];
   runQuery: (sqlOverride?: string) => Promise<void>;
   selectTable: (tableName: string) => Promise<void>;
-  deleteTable: (tableName: string) => Promise<void>; // Added
+  deleteTable: (tableName: string) => Promise<void>;
   
   // Vertical Resize (Editor/Results)
   editorHeightPercent: number;
@@ -34,17 +34,79 @@ interface WorkspaceContextValue {
   // Selected Table
   selectedTable: string | null;
 
+  refreshTables: () => Promise<void>;
+  isRefreshing: boolean;
+
+  disconnect: () => void;
+
+  connectionString: string;
+  driver: string;
+  savedConnections: string[];
+  isSaved: boolean;
+  handleSaveConnection: () => Promise<void>;
+  handleSelectSaved: (conn: string) => Promise<void>;
+  handleRemoveSaved: (conn: string) => Promise<void>;
+
   prepareCellUpdate: (rowIndex: number, column: string, newValue: string) => void;
+  statusMessage: string | null;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
-export function WorkspaceProvider({ children }: { children: ReactNode }) {
+export function WorkspaceProvider({
+  children,
+  onDisconnect,
+  onReconnect,
+  connectionString,
+  driver,
+}: {
+  children: ReactNode;
+  onDisconnect: () => void;
+  onReconnect: (conn: string) => Promise<void>;
+  connectionString: string;
+  driver: string;
+}) {
   const [query, setQuery] = useState("SELECT 1;");
   const [results, setResults] = useState<any[]>([]);
   const [columns, setColumns] = useState<string[]>([]);
   const [tables, setTables] = useState<Table[]>([]);
   const [selectedTable, setSelectedTable] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [savedConnections, setSavedConnections] = useState<string[]>([]);
+
+  const isSaved = connectionString ? savedConnections.includes(connectionString) : false;
+
+  useEffect(() => {
+    loadSavedConnections().then(setSavedConnections).catch(() => {});
+  }, []);
+
+  const handleSaveConnection = async () => {
+    if (!connectionString) return alert("No connection string to save");
+    if (isSaved) return;
+    try {
+      await saveConn(connectionString);
+      setSavedConnections((prev) => [...prev, connectionString]);
+      setStatusMessage("Connection saved");
+    } catch (e) {
+      alert("Failed to save connection: " + String(e));
+    }
+  };
+
+  const handleSelectSaved = async (conn: string) => {
+    try {
+      await onReconnect(conn);
+      // If reconnecting to a different DB, refresh the table list
+      await fetchTables();
+    } catch (e) {
+      alert("Failed to connect: " + String(e));
+    }
+  };
+
+  const handleRemoveSaved = async (conn: string) => {
+    await removeConn(conn);
+    setSavedConnections((prev) => prev.filter((c) => c !== conn));
+  };
 
   // 1. Editor Vertical Resize State
   const [editorHeightPercent, setEditorHeightPercent] = useState(50);
@@ -55,11 +117,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [sidebarWidth, setSidebarWidth] = useState(288);
   const isDraggingSidebar = useRef(false);
 
-  // src/features/workspace/WorkspaceContext.tsx
-
-// ... inside WorkspaceProvider ...
-
-const prepareCellUpdate = (rowIndex: number, column: string, newValue: string) => {
+  const prepareCellUpdate = (rowIndex: number, column: string, newValue: string) => {
   if (!selectedTable) {
     alert("Select a table first before editing.");
     return;
@@ -83,18 +141,14 @@ const prepareCellUpdate = (rowIndex: number, column: string, newValue: string) =
   const escaped = String(newValue).replace(/'/g, "''");
   const newSql = `UPDATE ${selectedTable} SET "${column}" = '${escaped}' WHERE id = '${idValue}';`;
 
-  // 2. APPEND TO EXISTING QUERY (Accumulate changes)
   setQuery((prev) => {
     const cleanPrev = prev.trim();
-    // If previous query was just the default SELECT, replace it.
-    // Otherwise append.
     if (cleanPrev.startsWith("SELECT * FROM") && cleanPrev.includes("LIMIT 100")) {
-        return newSql; 
+        return newSql;
     }
     return cleanPrev ? `${cleanPrev}\n${newSql}` : newSql;
   });
 };
-
 
   const fetchTables = async () => {
     try {
@@ -108,14 +162,32 @@ const prepareCellUpdate = (rowIndex: number, column: string, newValue: string) =
     }
   };
 
+  const refreshTables = async () => {
+    setIsRefreshing(true);
+    await fetchTables();
+    setIsRefreshing(false);
+  };
+
   useEffect(() => {
     fetchTables();
   }, []);
 
-//   const extractTableFromQuery = (sql: string): string | null => {
-//     const match = sql.match(/FROM\s+([a-zA-Z0-9_]+)/i);
-//     return match ? match[1] : null;
-//   };
+  useEffect(() => {
+    const interval = setInterval(fetchTables, 240000);
+    return () => clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    const interval = setInterval(async () => {
+      try {
+        await executeSql("SELECT 1;");
+        setStatusMessage((prev) => prev === "Connection lost" ? null : prev);
+      } catch {
+        setStatusMessage("Connection lost");
+      }
+    }, 60000);
+    return () => clearInterval(interval);
+  }, []);
 
   const runQuery = async (sqlOverride?: string) => {
     const fullSql = (sqlOverride || query).trim();
@@ -123,9 +195,6 @@ const prepareCellUpdate = (rowIndex: number, column: string, newValue: string) =
 
     if (!fullSql) return;
 
-    // SPLIT LOGIC: Split by semicolon but respect quotes (basic split for now)
-    // For simple updates generated by our tool, standard split is fine.
-    // Filter out empty strings.
     const statements = fullSql
       .split(';')
       .map(s => s.trim())
@@ -136,25 +205,33 @@ const prepareCellUpdate = (rowIndex: number, column: string, newValue: string) =
     try {
       let lastRes;
       
-      // Execute sequentially
       for (const statement of statements) {
-         // Add back semicolon for correctness if needed by driver, though usually not
-         const sqlToRun = statement + ";"; 
+         const sqlToRun = statement + ";";
          lastRes = await executeSql(sqlToRun);
       }
 
-      // Update UI with results from the LAST statement
-      // (This matches standard SQL client behavior where you see the result of the last query)
       if (lastRes) {
           setColumns(lastRes.columns);
           setResults(lastRes.rows);
 
           if (lastRes.rows.length === 0) {
-            console.log("Query executed. Rows affected:", lastRes.rows_affected);
+            const upperLast = statements[statements.length - 1].toUpperCase();
+            if (upperLast.startsWith("CREATE")) {
+              setStatusMessage("Table created successfully");
+            } else if (upperLast.startsWith("DROP")) {
+              setStatusMessage("Table dropped successfully");
+            } else if (upperLast.startsWith("INSERT")) {
+              setStatusMessage(`Inserted successfully`);
+            } else if (upperLast.startsWith("UPDATE") || upperLast.startsWith("DELETE")) {
+              setStatusMessage("Query executed successfully");
+            } else if (lastRes.columns.length === 0) {
+              setStatusMessage("Query executed successfully");
+            }
+          } else {
+            setStatusMessage(null);
           }
       }
 
-      // If any statement was DDL, refresh tables
       const upper = fullSql.toUpperCase();
       if (upper.includes("CREATE") || upper.includes("DROP")) {
         await fetchTables();
@@ -189,7 +266,6 @@ const prepareCellUpdate = (rowIndex: number, column: string, newValue: string) =
     }
   };
 
-  // New Delete Function
   const deleteTable = async (tableName: string) => {
     try {
       await executeSql(`DROP TABLE IF EXISTS ${tableName};`);
@@ -203,7 +279,7 @@ const prepareCellUpdate = (rowIndex: number, column: string, newValue: string) =
       }
     } catch (err) {
       console.error("Failed to delete table:", err);
-      throw err; // Re-throw so UI can handle or alert
+      throw err;
     }
   };
 
@@ -234,7 +310,7 @@ const prepareCellUpdate = (rowIndex: number, column: string, newValue: string) =
       }
 
       if (isDraggingSidebar.current) {
-        const newWidth = e.clientX - 64;
+        const newWidth = e.clientX;
         if (newWidth >= minSidebarWidth && newWidth <= 800) {
           setSidebarWidth(newWidth);
         }
@@ -269,7 +345,17 @@ const prepareCellUpdate = (rowIndex: number, column: string, newValue: string) =
         tables,
         runQuery,
         selectTable,
-        deleteTable, // Exported here
+        deleteTable,
+        refreshTables,
+        isRefreshing,
+        disconnect: onDisconnect,
+        connectionString,
+        driver,
+        savedConnections,
+        isSaved,
+        handleSaveConnection,
+        handleSelectSaved,
+        handleRemoveSaved,
         editorHeightPercent,
         setEditorHeightPercent,
         prepareCellUpdate,
@@ -278,6 +364,7 @@ const prepareCellUpdate = (rowIndex: number, column: string, newValue: string) =
         sidebarWidth,
         handleSidebarResizeMouseDown,
         selectedTable,
+        statusMessage,
       }}
     >
       {children}

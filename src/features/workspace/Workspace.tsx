@@ -1,25 +1,33 @@
-import { ActivityBar } from "./ActivityBar";
 import { Explorer } from "./Explorer";
 import { QueryEditor } from "./QueryEditor";
 import { ResultsTable } from "./ResultsTable";
 import { WorkspaceProvider, useWorkspace } from "./WorkspaceContext";
+import { useGlobalView } from "../../context/GlobalContext";
+import { connectDb } from "../../api/commands";
 
 interface WorkspaceProps {
   onDisconnect: () => void;
 }
 
-// If App.tsx ALREADY wraps this in WorkspaceProvider, you don't need this wrapper.
-// But if you want to be safe or use it standalone, this structure works.
-// Just make sure App.tsx doesn't DOUBLE wrap it if not intended.
 export function Workspace({ onDisconnect }: WorkspaceProps) {
+  const { connectionString, driver, setConnectionString, setDriver } = useGlobalView();
+
+  const onReconnect = async (conn: string) => {
+    const scheme = conn.split("://")[0] || "";
+    const drv = scheme === "postgres" ? "postgres" : scheme === "redis" ? "redis" : "mongo";
+    await connectDb(conn, drv);
+    setConnectionString(conn);
+    setDriver(drv);
+  };
+
   return (
-    <WorkspaceProvider>
-      <WorkspaceShell onDisconnect={onDisconnect} />
+    <WorkspaceProvider onDisconnect={onDisconnect} onReconnect={onReconnect} connectionString={connectionString} driver={driver}>
+      <WorkspaceShell />
     </WorkspaceProvider>
   );
 }
 
-function WorkspaceShell({ onDisconnect }: WorkspaceProps) {
+function WorkspaceShell() {
   const { 
     containerRef, 
     editorHeightPercent, 
@@ -29,10 +37,7 @@ function WorkspaceShell({ onDisconnect }: WorkspaceProps) {
   } = useWorkspace();
 
   return (
-    <div className="flex h-screen w-full font-sans bg-[#FEFAE0] text-[#283618] overflow-hidden">
-      {/* Pass onDisconnect down to ActivityBar */}
-      <ActivityBar onDisconnect={onDisconnect} />
-
+    <div className="flex h-dvh w-full font-sans bg-[#FEFAE0] text-[#283618] overflow-hidden">
       {/* Dynamic Sidebar Container */}
       <div style={{ width: sidebarWidth }} className="flex-shrink-0 flex">
          <Explorer />

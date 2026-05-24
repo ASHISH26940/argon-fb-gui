@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { connectDb, spinUpDocker } from "../../api/commands";
-import { DbDriver, RECENTS_KEY, RecentConnection, deriveFromConnString, pickColor } from "./types";
+import { DbDriver } from "./types";
 import { useGlobalView } from "../../context/GlobalContext";
 
 interface ConnectionContextValue {
@@ -56,9 +56,8 @@ interface ConnectionContextValue {
 const ConnectionContext = createContext<ConnectionContextValue | null>(null);
 
 export function ConnectionProvider({ children }: { children: ReactNode }) {
-  const { switchView } = useGlobalView();
+    const { switchView, setConnectionString, setDriver: setGlobalDriver } = useGlobalView();
 
-  // --- STATE DEFINITIONS ---
   const [driver, setDriver] = useState<DbDriver>("postgres");
 
   // Postgres
@@ -86,66 +85,27 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(false);
   const [dockerStatus, setDockerStatus] = useState("");
   const [error, setError] = useState("");
-  const [recentConnections, setRecentConnections] = useState<RecentConnection[]>([]);
-
-  // Load recents
-  useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(RECENTS_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as RecentConnection[];
-        if (Array.isArray(parsed)) setRecentConnections(parsed);
-      }
-    } catch { /* ignore */ }
-  }, []);
-
-  const saveConnection = (driver: DbDriver, str: string) => {
-    try {
-      const { name, detail } = deriveFromConnString(str);
-      const newEntry: RecentConnection = {
-        id: crypto.randomUUID(),
-        name,
-        detail,
-        connectionString: str,
-        driver,
-        color: pickColor(recentConnections.length),
-      };
-      setRecentConnections((prev) => {
-        const others = prev.filter((p) => p.connectionString !== str || p.driver !== driver);
-        const next = [newEntry, ...others].slice(0, 5);
-        window.localStorage.setItem(RECENTS_KEY, JSON.stringify(next));
-        return next;
-      });
-    } catch (e) {
-      console.error("Failed to save recent:", e);
-    }
-  };
 
   // --- DOCKER EVENT LISTENER ---
   useEffect(() => {
     const unlistenStatus = listen<string>("docker-status", (event) => setDockerStatus(event.payload));
     const unlistenSuccess = listen<string>("docker-success", (event) => {
         setDockerStatus("Container Ready!");
-        const msg = event.payload || ""; // Guard against null payload
-        
-        // Regex to parse the success message
-        // Expected format: "Created postgres container 'name' on port 12345. Password: xyz"
+        const msg = event.payload || "";
+
         const portMatch = msg.match(/port (\d+)/);
-        const passMatch = msg.match(/Password: (\S+)/); // \S+ captures non-whitespace chars
+        const passMatch = msg.match(/Password: (\S+)/);
         
         if (portMatch && passMatch) {
             const port = portMatch[1];
             const pass = passMatch[1];
             
             if (msg.toLowerCase().includes("postgres")) {
-                // 1. Update Form Fields
                 setPostgresHost("localhost");
                 setPostgresPort(port);
-                setPostgresUser("admin"); // Default user from your Rust backend
+                setPostgresUser("admin");
                 setPostgresPassword(pass);
-                setPostgresDatabase("main_db"); // Default DB from your Rust backend
-                
-                // 2. Update Connection String (Optional, if you use it for display)
+                setPostgresDatabase("main_db");
                 setPgConn(`postgres://admin:${pass}@localhost:${port}/main_db`);
                 
                 setDriver("postgres");
@@ -180,43 +140,34 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const buildConnectionForCurrentDriver = () => {
-    // Postgres
     if (driver === "postgres") {
-        // Prefer building from individual fields if pgConn is empty or out of sync,
-        // OR just trust the individual fields if that's what the form edits.
-        // If you allow raw string editing, you need a toggle. 
-        // Assuming Form Fields are primary:
         const pHost = postgresHost || "localhost";
         const pPort = postgresPort || "5432";
         const pUser = postgresUser || "postgres";
         const pPass = postgresPassword || "";
         const pDb   = postgresDatabase || "postgres";
-        
-        // If the user manually typed a full connection string into pgConn, use it.
-        // Otherwise, build it.
+
         if (pgConn && pgConn.includes("postgres://")) {
              return { driver, connString: pgConn.trim() };
         }
-        
+
         const encodedPass = encodeURIComponent(pPass);
-        return { 
-            driver, 
-            connString: `postgres://${pUser}:${encodedPass}@${pHost}:${pPort}/${pDb}` 
+        return {
+            driver,
+            connString: `postgres://${pUser}:${encodedPass}@${pHost}:${pPort}/${pDb}`
         };
     }
 
-    // Redis
     if (driver === "redis") {
       const pwd = (redisPassword || "");
       const auth = pwd.length > 0 ? `:${pwd}@` : "";
       const host = (redisHost || "localhost");
       const port = (redisPort || "6379");
       const idx = (redisDbIndex || "0");
-      
+
       return { driver, connString: `redis://${auth}${host}:${port}/${idx}` };
     }
-    
-    // Mongo
+
     const uri = (mongoUri || "").trim();
     if (uri) return { driver: "mongodb" as DbDriver, connString: uri };
 
@@ -226,7 +177,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     const host = (mongoHost || "localhost");
     const port = (mongoPort || "27017");
     const db = (mongoAuthDb || "admin");
-    
+
     return {
       driver: "mongodb" as DbDriver,
       connString: `mongodb://${cred}${host}:${port}/${db}`,
@@ -248,14 +199,10 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
 
         const backendDriver = drv === "mongodb" ? "mongo" : drv;
         
-        // 1. Call Backend
         await connectDb(connString, backendDriver);
-        console.log("Backend connected successfully!");
+        setConnectionString(connString);
+        setGlobalDriver(drv === "mongodb" ? "mongo" : drv);
 
-        // 2. Save Recent
-        saveConnection(drv, connString);
-        
-        // 3. SWITCH VIEW
         console.log(`Switching view to: ${drv}`);
         if (drv === "redis") {
             switchView("redis");
@@ -268,7 +215,6 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     } catch (err) {
         console.error("Connection error:", err);
         setError(String(err));
-        // alert(`Connection Failed: ${err}`); 
     } finally {
         setLoading(false);
     }

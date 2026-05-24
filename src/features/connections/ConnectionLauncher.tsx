@@ -4,14 +4,100 @@ import { PostgresForm } from "./PostgresForm";
 import { RedisForm } from "./RedisForm";
 import { MongoForm } from "./MongoForm";
 import { DevModeCard } from "./DevModeCard";
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, Database, Trash2, Bookmark } from "lucide-react";
+import { useEffect, useState } from "react";
+import { loadSavedConnections, removeConnection, connectDb } from "../../api/commands";
+import { useGlobalView } from "../../context/GlobalContext";
 
-// NOTE: removed 'onConnected' prop from here entirely as Context handles it
+function SavedConnectionsList() {
+  const { switchView, setConnectionString, setDriver: setGlobalDriver } = useGlobalView();
+  const { setDriver, setPostgresHost, setPostgresPort, setPostgresUser, setPostgresPassword, setPostgresDatabase, setRedisHost, setRedisPort, setRedisPassword, setRedisDbIndex } = useConnection();
+  const [connections, setConnections] = useState<string[]>([]);
+
+  useEffect(() => {
+    loadSavedConnections().then(setConnections).catch(() => {});
+  }, []);
+
+  const handleConnect = async (conn: string) => {
+    const scheme = conn.split("://")[0] || "";
+    const drv = scheme === "postgres" ? "postgres" : scheme === "redis" ? "redis" : "mongo";
+    try {
+      await connectDb(conn, drv);
+      setConnectionString(conn);
+      setGlobalDriver(drv);
+
+      const url = new URL(conn);
+      if (drv === "postgres") {
+        setDriver("postgres");
+        setPostgresHost(url.hostname);
+        setPostgresPort(url.port || "5432");
+        setPostgresUser(decodeURIComponent(url.username));
+        setPostgresPassword(decodeURIComponent(url.password || ""));
+        setPostgresDatabase(url.pathname.replace(/^\//, "") || "postgres");
+      } else if (drv === "redis") {
+        setDriver("redis");
+        setRedisHost(url.hostname);
+        setRedisPort(url.port || "6379");
+        setRedisPassword(decodeURIComponent(url.password || ""));
+        setRedisDbIndex(url.pathname.replace(/^\//, "") || "0");
+      }
+
+      switchView(drv === "postgres" ? "postgres" : drv === "redis" ? "redis" : "mongo");
+    } catch (e) {
+      alert("Failed to connect: " + String(e));
+    }
+  };
+
+  const handleRemove = async (conn: string) => {
+    await removeConnection(conn);
+    setConnections((prev) => prev.filter((c) => c !== conn));
+  };
+
+  if (connections.length === 0) return null;
+
+  return (
+    <div className="bg-white border border-[#606C38]/20 rounded-xl shadow-sm">
+      <div className="p-6 space-y-4">
+        <h3 className="text-sm font-semibold text-[#283618] uppercase tracking-wide flex items-center gap-2">
+          <Bookmark size={14} />
+          Saved Connections
+        </h3>
+        <div className="space-y-2">
+          {connections.map((conn) => {
+            const scheme = conn.split("://")[0];
+            const label = conn.length > 60 ? conn.slice(0, 57) + "..." : conn;
+            return (
+              <div
+                key={conn}
+                className="flex items-center gap-3 px-4 py-3 rounded-lg border border-[#EBE5CE] hover:border-[#DDA15E] hover:bg-[#FEFAE0] transition-all cursor-pointer group"
+                onClick={() => handleConnect(conn)}
+              >
+                <Database size={16} className="text-[#606C38] shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-medium text-[#283618] truncate">{label}</div>
+                  <div className="text-xs text-[#606C38]/60 uppercase">{scheme || "unknown"}</div>
+                </div>
+                <button
+                  onClick={(e) => { e.stopPropagation(); handleRemove(conn); }}
+                  className="p-1.5 rounded-md text-[#606C38]/30 hover:text-red-500 hover:bg-red-50 opacity-0 group-hover:opacity-100 transition-all shrink-0"
+                  title="Remove"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ConnectionLauncherContent() {
     const { driver, error } = useConnection();
     
     return (
-        <div className="flex flex-col items-center justify-center min-h-screen p-4 sm:p-6 lg:p-8 bg-[#FEFAE0] text-[#283618] font-sans">
+        <div className="flex flex-col items-center justify-center min-h-dvh p-4 sm:p-6 lg:p-8 bg-[#FEFAE0] text-[#283618] font-sans">
             <div className="w-full max-w-2xl mx-auto space-y-8">
                 <header className="flex flex-col items-center text-center">
                   <div className="w-28 h-28 bg-white p-2 rounded-3xl shadow-md shadow-[#606C38]/10 border border-[#606C38]/20 mb-6 overflow-hidden">
@@ -26,6 +112,8 @@ function ConnectionLauncherContent() {
                 </header>
 
                 <main className="space-y-6">
+                    <SavedConnectionsList />
+
                     <div className="bg-white border border-[#606C38]/20 rounded-xl shadow-sm">
                         <div className="p-6 space-y-4">
                             <div className="mb-6">

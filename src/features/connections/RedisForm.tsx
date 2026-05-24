@@ -1,4 +1,4 @@
-import { Server, Database, Eye, EyeOff, AlertCircle, Info, CheckCircle, XCircle } from "lucide-react";
+import { Server, Database, Eye, EyeOff, Info, CheckCircle, XCircle } from "lucide-react";
 import { useConnection } from "./ConnectionContext";
 import { useState, useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
@@ -17,7 +17,6 @@ export function RedisForm() {
     error,
     handleConnect,
     dockerStatus,
-    handleDockerSpinUp,
   } = useConnection();
 
   const [showPassword, setShowPassword] = useState(false);
